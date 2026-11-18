@@ -50,6 +50,41 @@ final class MasterlistFoldersTest extends TestCase
         self::assertSame('BSIT/Year 1/11001', mlf_path($this->student()));
     }
 
+    public function testMasterlistStatusRulesKeepActiveStudentsOutOfSectionRosters(): void
+    {
+        if (!in_array('sqlite', PDO::getAvailableDrivers(), true)) {
+            self::markTestSkipped('PDO SQLite is needed for the roster query fixture.');
+        }
+        $db = new PDO('sqlite::memory:');
+        $db->exec('CREATE TABLE students (id INTEGER, status TEXT, section TEXT, semester TEXT)');
+        $db->exec("INSERT INTO students VALUES
+            (1, 'enrolled', '11001', '1st'), (2, 'active', '11001', '1st'),
+            (3, 'dropped', '11001', '1st'), (4, 'dropped', NULL, '1st'),
+            (5, 'graduate', '11001', '1st'), (6, 'alumni', '11001', '1st'),
+            (7, 'enrolled', NULL, '1st'), (8, 'dropped', '11001', NULL)");
+
+        self::assertSame([1, 2, 3, 7], $db->query('SELECT id FROM students WHERE ' . MASTERLIST_VISIBLE_SQL . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertSame([1, 3], $db->query('SELECT id FROM students WHERE ' . MASTERLIST_SECTION_ROSTER_SQL . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertSame([2, 7], $db->query('SELECT id FROM students WHERE ' . MASTERLIST_UNASSIGNED_SQL . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+        self::assertNull($db->query('SELECT ' . MASTERLIST_FOLDER_SECTION_SQL . ' FROM students WHERE id = 2')->fetchColumn());
+    }
+
+    public function testSavedSectionIsBrowsableBeforeAndAfterAssigningStudents(): void
+    {
+        $saved = ['course' => 'BSIT', 'year_level' => 1, 'section' => '11003',
+                  'school_year' => '2026-2027', 'semester' => '1st', 'major' => ''];
+        $tree = mlf_seed_sections($this->tree(), [$saved]);
+        $path = mlf_path($saved);
+        $empty = mlf_resolve($tree, $path);
+        self::assertTrue($empty['exists']);
+        self::assertSame(0, $empty['count']);
+        self::assertSame($saved, $empty['saved_section']);
+
+        $populated = mlf_seed_sections(mlf_build_tree([$this->student(['section' => '11003'])]), [$saved]);
+        self::assertSame(1, mlf_resolve($populated, $path)['count']);
+        self::assertSame(1, mlf_resolve($populated, 'BSIT')['count']);
+    }
+
     // ── Navigation: the thing this page exists for ─────────
 
     /**

@@ -296,26 +296,18 @@ check('and no JS still wires it up', !str_contains($b, 'runAiSearch')
 check('the page no longer calls the AI search endpoint',
     !str_contains($b, 'masterlist-ai-search.php'));
 check('urlParamSafe went with it', !str_contains($b, 'function urlParamSafe'));
-// Create Section is gone entirely - the button, the modal, and the handlers.
-// Checked on the JS too because deleting only the markup leaves functions
-// wired to element ids that no longer exist, which throws on page load.
-check('the Create Section button is gone', !str_contains($b, 'id="btnCreateSection"'));
-check('the Create Section modal is gone', !str_contains($b, 'id="createSectionModal"'));
-check('no JS still wires Create Section up', !str_contains($b, 'openCreateSectionModal')
-    && !str_contains($b, 'closeCreateSectionModal')
-    && !str_contains($b, 'createSectionAndOpen')
-    && !str_contains($b, 'function refreshSectionCode'));
-// The create modal was the only caller of the next_section code lookup.
-check('the page no longer asks for a next section code',
+check('the Create Section button and form are wired to the save action',
+    str_contains($b, 'id="openCreateSection"')
+    && str_contains($b, 'id="createSectionForm"')
+    && str_contains($b, "action: 'create_section'"));
+check('the server chooses the code when saving',
     !str_contains($b, "'next_section'"));
 // Deleting a function the Escape handler still called throws a ReferenceError
 // on keypress and strands every modal after it in the chain.
 check('the Escape handler has no dead calls',
     preg_match("/if \(e\.key === 'Escape'\) \{([^}]*)\}/", $b, $m) === 1
     && !str_contains($m[1], 'closeCreateSectionModal'));
-// Sections that already exist are still manageable - the chips, the edit
-// modal and the workspace must survive, or there is no way left to place a
-// student at all once both creation paths are gone.
+// Sections that already exist remain manageable from the printable roster.
 check('existing sections are still editable', str_contains($b, 'class="ml-section-chip')
     && str_contains($b, 'id="editSectionModal"')
     && str_contains($b, 'id="sectionWorkspaceModal"')

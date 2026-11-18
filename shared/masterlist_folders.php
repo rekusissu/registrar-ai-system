@@ -140,6 +140,16 @@ function mlf_safe_segment(string $raw, string $fallback): string
     return $s;
 }
 
+// The folder inventory includes active students as unassigned. A section
+// roster contains enrolled students and recorded withdrawals for that period.
+const MASTERLIST_HAS_SECTION_SQL = "TRIM(COALESCE(section, '')) <> ''";
+const MASTERLIST_ENROLLED_SQL = "status = 'enrolled'";
+const MASTERLIST_DROPPED_SQL = "(status = 'dropped' AND " . MASTERLIST_HAS_SECTION_SQL . " AND TRIM(COALESCE(semester, '')) <> '')";
+const MASTERLIST_VISIBLE_SQL = "(status IN ('enrolled', 'active') OR " . MASTERLIST_DROPPED_SQL . ")";
+const MASTERLIST_SECTION_ROSTER_SQL = "(" . MASTERLIST_ENROLLED_SQL . " AND " . MASTERLIST_HAS_SECTION_SQL . " OR " . MASTERLIST_DROPPED_SQL . ")";
+const MASTERLIST_UNASSIGNED_SQL = "(status = 'active' OR (" . MASTERLIST_ENROLLED_SQL . " AND NOT (" . MASTERLIST_HAS_SECTION_SQL . ")))";
+const MASTERLIST_FOLDER_SECTION_SQL = "CASE WHEN status = 'active' THEN NULL ELSE section END";
+
 /**
  * The three folder segments for one student row, in order.
  *
@@ -208,6 +218,23 @@ function mlf_build_tree(array $students): array
         $tree[$program]['years'][$year]['sections'][$section]['students'][] = $student;
     }
 
+    return mlf_sort_tree($tree);
+}
+
+/** Include saved sections even if the visible roster has no members. */
+function mlf_seed_sections(array $tree, array $sections): array
+{
+    foreach ($sections as $record) {
+        [$program, $year, $section] = mlf_path_segments($record);
+        $tree[$program] ??= ['name' => $program, 'count' => 0, 'years' => []];
+        $tree[$program]['years'][$year] ??= ['name' => $year, 'count' => 0, 'sections' => []];
+        $folder = &$tree[$program]['years'][$year]['sections'][$section];
+        $folder ??= [
+            'name' => $section, 'path' => "$program/$year/$section", 'count' => 0, 'students' => [],
+        ];
+        $folder['saved_section'] = $record;
+        unset($folder);
+    }
     return mlf_sort_tree($tree);
 }
 
@@ -535,6 +562,7 @@ function mlf_resolve(array $tree, string $path): array
         ],
         'folders'     => [],
         'students'    => $sectionNode['students'],
+        'saved_section' => $sectionNode['saved_section'] ?? null,
         'count'       => (int) $sectionNode['count'],
         'parent'      => $program . '/' . $year,
         'program'     => (string) $program,

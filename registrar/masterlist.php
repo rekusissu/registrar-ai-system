@@ -28,8 +28,19 @@ require_once __DIR__ . '/../shared/masterlist_folders.php';
 // studentQualityNormalizePhone(), which formats 09XXXXXXXXX as 09XX-XXX-XXXX for
 // the Contact column. Without it the raw stored digits ship in the export.
 require_once __DIR__ . '/../shared/student_quality.php';
+require_once __DIR__ . '/../shared/registrar_access.php';
+require_once __DIR__ . '/../shared/schema.php';
 
 $db = Database::getInstance();
+$offeredCourses = getOfferedCourses();
+$sectionPrograms = $offeredCourses;
+$hasAllPrograms = registrarHasAllPrograms();
+$savedSections = db_table_exists('masterlist_sections') ? $db->fetchAll('SELECT * FROM masterlist_sections') : [];
+if (!$hasAllPrograms) {
+    $allowedPrograms = registrarAssignedPrograms();
+    $canManageProgram = static fn(string $course) => in_array(registrarProgramCode($course), $allowedPrograms, true);
+    $sectionPrograms = array_filter($sectionPrograms, $canManageProgram, ARRAY_FILTER_USE_KEY);
+}
 
 // ─── FILTERS ────────────────────────────────────────────────
 $filterCourse     = isset($_GET['course']) ? trim((string) $_GET['course']) : '';
@@ -101,8 +112,7 @@ $explorePath = $view === 'explore' && isset($_GET['path'])
 // NULL and whitespace-only both count as unassigned: a section saved as a
 // space is exactly as unplaced as one saved as NULL, and TRIM() is what the
 // rest of this page already compares on.
-$sql = "SELECT * FROM students
-        WHERE section IS NOT NULL AND TRIM(section) != ''";
+$sql = "SELECT * FROM students WHERE " . MASTERLIST_SECTION_ROSTER_SQL;
 $params = [];
 if ($filterCourse !== '') {
     $sql .= " AND TRIM(course) = ?";
@@ -128,6 +138,7 @@ if ($filterSection !== '') {
     $sql .= " AND TRIM(section) = ?";
     $params[] = $filterSection;
 }
+
 // section before last_name: one section's students have to land
 // together in the printed list, since a section is the unit the list
 // is handed off in. Sorting by name first would interleave them.
@@ -159,10 +170,10 @@ $folderNode  = null;
 
 if ($view === 'folders' || $view === 'explore') {
     $fsql = "SELECT id, student_number, first_name, middle_name, last_name,
-                    name_suffix, course, year_level, section, school_year,
+                    name_suffix, course, major, year_level, " . MASTERLIST_FOLDER_SECTION_SQL . " AS section, school_year,
                     semester, gender, status, contact_number, email
              FROM students";
-    $fwhere  = [];
+    $fwhere  = [MASTERLIST_VISIBLE_SQL];
     $fparams = [];
 
     // The same dimensions as the blocks, under the same names, so a
@@ -184,12 +195,14 @@ if ($view === 'folders' || $view === 'explore') {
         $fparams[] = $filterSemester;
     }
     if ($filterSection !== '') {
-        $fwhere[]  = 'TRIM(section) = ?';
+        $fwhere[]  = MASTERLIST_SECTION_ROSTER_SQL . ' AND TRIM(section) = ?';
         $fparams[] = $filterSection;
     }
-    if ($fwhere) {
-        $fsql .= ' WHERE ' . implode(' AND ', $fwhere);
+    if ($filterStatus !== '') {
+        $fwhere[] = 'status = ?';
+        $fparams[] = $filterStatus;
     }
+    $fsql .= ' WHERE ' . implode(' AND ', $fwhere);
     $fsql .= ' ORDER BY TRIM(course) ASC, COALESCE(year_level, 0) ASC, section ASC, last_name ASC, first_name ASC';
 
     $allStudents = $db->fetchAll($fsql, $fparams);
@@ -207,7 +220,13 @@ if ($view === 'folders' || $view === 'explore') {
     // Both folder surfaces get it: the browser and the table are two
     // presentations of one tree, and a folder one of them cannot see is
     // a folder that does not exist as far as the reader is concerned.
-    $folderTree = mlf_seed_catalogue($folderTree, array_keys(getOfferedCourses()));
+    $folderTree = mlf_seed_catalogue($folderTree, array_keys($offeredCourses));
+    $folderTree = mlf_seed_sections($folderTree, array_filter($savedSections, static fn(array $saved) =>
+        ($filterCourse === '' || $saved['course'] === $filterCourse)
+        && ($filterYear === '' || (int) $saved['year_level'] === (int) $filterYear)
+        && ($filterSchoolYear === '' || $saved['school_year'] === $filterSchoolYear)
+        && ($filterSemester === '' || $saved['semester'] === $filterSemester)
+        && ($filterSection === '' || $saved['section'] === $filterSection)));
 
     // The BROWSER stands at one folder; the TABLE flattens the whole
     // tree into rows. Both read the same tree, so the two views can
@@ -284,6 +303,7 @@ foreach ($students as $student) {
             'semester'    => $semester,
             'school_year' => $schoolYear,
             'acronym'     => courseAcronym($course),
+            'color'       => courseColor($course),
             'students'    => [],
         ];
     }
@@ -368,13 +388,11 @@ $totalBlocks   = count($blocks);
 // would be wrong to report it as smaller just because a filter is on.
 $sectionStats = $db->fetchOne(
     "SELECT COUNT(*) AS total,
-            SUM(CASE WHEN section IS NULL OR TRIM(section) = '' THEN 1 ELSE 0 END) AS unassigned,
-            COUNT(DISTINCT NULLIF(TRIM(section), '')) AS section_count
-     FROM students"
+            SUM(CASE WHEN " . MASTERLIST_UNASSIGNED_SQL . " THEN 1 ELSE 0 END) AS unassigned
+     FROM students WHERE " . MASTERLIST_VISIBLE_SQL
 );
 $studentsTotal   = (int) ($sectionStats['total'] ?? 0);
 $unassignedCount = (int) ($sectionStats['unassigned'] ?? 0);
-$sectionTotal    = (int) ($sectionStats['section_count'] ?? 0);
 
 // Per-section roll-up for the Create/Edit modals. Scoped to the
 // year level too, because that is what the code encodes - the same
@@ -387,19 +405,23 @@ $sectionSummaries = $db->fetchAll(
     "SELECT TRIM(course) AS course, year_level, semester, school_year,
             TRIM(section) AS section, COUNT(*) AS count
      FROM students
-     WHERE section IS NOT NULL AND TRIM(section) != ''
+     WHERE " . MASTERLIST_SECTION_ROSTER_SQL . "
      GROUP BY TRIM(course), year_level, semester, school_year, TRIM(section)
      ORDER BY TRIM(course), year_level, section"
 );
+$rosterSectionPaths = array_fill_keys(array_map('mlf_path', $sectionSummaries), true);
+foreach ($savedSections as $savedSection) {
+    if (!isset($rosterSectionPaths[mlf_path($savedSection)])) {
+        $sectionSummaries[] = $savedSection + ['count' => 0];
+    }
+}
+$sectionTotal = count($sectionSummaries);
 
 // Section codes offered by the filter dropdown. A free-text filter on
 // a 5-digit code nobody can predict is unusable, so the list is
 // whatever codes actually exist.
-$sectionOptions = $db->fetchAll(
-    "SELECT DISTINCT TRIM(section) AS section FROM students
-     WHERE section IS NOT NULL AND TRIM(section) != ''
-     ORDER BY section"
-);
+$sectionOptions = array_unique(array_column($sectionSummaries, 'section'));
+sort($sectionOptions, SORT_STRING);
 
 // Candidates for the "assign students to this section" picker. Every
 // student who can legally hold a code is included - no section, or a
@@ -409,13 +431,11 @@ $sectionOptions = $db->fetchAll(
 // hold one, and the API rejects them by name if they are sent anyway.
 $assignableStudents = $db->fetchAll(
     "SELECT id, student_number, first_name, middle_name, last_name,
-            TRIM(course) AS course, year_level, semester, TRIM(section) AS section
+            TRIM(course) AS course, major, year_level, semester, TRIM(section) AS section
      FROM students
-     WHERE year_level IS NOT NULL AND TRIM(IFNULL(year_level, '')) != ''
+     WHERE " . MASTERLIST_ENROLLED_SQL . " AND year_level IS NOT NULL AND TRIM(IFNULL(year_level, '')) != ''
      ORDER BY TRIM(course), year_level, last_name, first_name"
 );
-
-$offeredCourses = getOfferedCourses();
 
 // One flag for "is anything filtered", so the toolbar badge and the
 // filter modal cannot disagree about it. Adding a sixth filter meant
@@ -482,24 +502,45 @@ include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
 <style>
-body[data-page="masterlist"]{background:#f5f7fb;color:#0f172a}
-body[data-page="masterlist"] .main{padding:24px clamp(18px,2.5vw,38px) 48px;background:linear-gradient(180deg,#eef4ff 0,#f8faff 300px,#f8faff 100%)}
-.masterlist-header{display:flex;flex-direction:column;gap:14px;margin-bottom:16px;padding:25px 27px;border:1px solid #c7d7fe;border-radius:19px;background:linear-gradient(120deg,#eff6ff,#fff 68%);box-shadow:0 10px 30px rgba(37,99,235,.08)}
-.masterlist-kicker{display:flex;align-items:center;gap:7px;margin-bottom:7px;color:#1d4ed8;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
-.masterlist-header h1{margin:0 0 5px;font-size:28px;line-height:1.1;letter-spacing:-.03em;color:#172554}
-.masterlist-header p{max-width:680px;margin:0;font-size:12.5px;line-height:1.5;color:#64748b}
-.masterlist-actionbar{display:flex;align-items:stretch;gap:12px;flex-wrap:wrap;margin:0 0 16px;padding:12px 14px;border:1px solid #dbeafe;border-radius:16px;background:#fff;box-shadow:0 7px 24px rgba(15,23,42,.04)}
-.masterlist-action-group{flex:1 1 320px;min-width:0;display:flex;flex-direction:column;gap:8px;padding:11px 13px;border:1px solid #e2e8f0;border-radius:13px;background:#f8faff}
-.masterlist-action-label{padding-left:2px;color:#1d4ed8;font-size:9.5px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
-.masterlist-action-buttons{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.masterlist-action-buttons .btn{min-height:34px;padding:0 12px;font-size:12px}
-.masterlist-action-buttons .export-wrap{display:flex}
-.masterlist-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 16px;padding:13px 16px;border:1px solid #dbeafe;border-radius:14px;background:#fff;box-shadow:0 7px 24px rgba(15,23,42,.04)}
-.masterlist-search{position:relative;flex:1 1 300px;min-width:220px}
+body[data-page="masterlist"]{background:#eff3f8;color:#0f172a}
+body[data-page="masterlist"] .main{padding:24px clamp(14px,2vw,32px) 40px;background:#eff3f8}
+.masterlist-header{display:flex;align-items:center;justify-content:space-between;gap:14px 24px;flex-wrap:wrap;margin-bottom:16px;padding:18px clamp(14px,2vw,24px);border:1px solid #d6e2f6;border-radius:16px;background:linear-gradient(120deg,#eff6ff,#fff 68%)}
+.masterlist-header-copy{flex:1 1 460px;max-width:680px;min-width:0}
+.masterlist-kicker{display:flex;align-items:center;gap:7px;margin-bottom:6px;color:#1d4ed8;font-size:11px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.masterlist-header h1{margin:0 0 5px;font-size:30px;line-height:1.1;letter-spacing:-.035em;color:#172554}
+.masterlist-header p{margin:0;color:#475569;font-size:13px;line-height:1.5}
+.masterlist-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.masterlist-stat{display:grid;gap:6px;padding:14px 16px;border:1px solid #e4eaf1;border-radius:14px;background:#fff;box-shadow:0 2px 6px rgba(15,23,42,.035);color:var(--stat-color,#1d4ed8)}
+.masterlist-stat i{font-size:16px}
+.masterlist-stat strong{font-size:clamp(25px,3vw,36px);line-height:1.1;font-variant-numeric:tabular-nums}
+.masterlist-stat span{color:#475569;font-size:13px}
+.masterlist-stat-programs{--stat-color:#6d28d9}
+.masterlist-stat-sections{--stat-color:#0f766e}
+.masterlist-stat-unassigned{--stat-color:#a1550c}
+.masterlist-action-buttons{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;max-width:100%;margin-inline-start:auto}
+.masterlist-action-buttons .btn{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:40px;padding:0 13px!important;white-space:nowrap}
+.masterlist-action-buttons .export-wrap{display:flex;position:relative}
+.masterlist-action-buttons .export-menu{position:absolute;inset:calc(100% + 4px) 0 auto auto;z-index:50;min-width:max-content;padding:4px;border:1px solid #dce5f0;border-radius:10px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.12)}
+.masterlist-action-buttons .export-menu a{display:block;padding:8px 12px;color:#1e293b;font-size:12px;font-weight:600;text-decoration:none;border-radius:6px}
+.masterlist-action-buttons .export-menu a:hover{background:#edf3fc}
+.masterlist-toolbar{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin:0 0 16px;padding:12px 16px;border:1px solid #dce5f0;border-radius:12px;background:#fff}
+.mlx-browser .masterlist-toolbar{margin:0;padding:0 20px 16px;border:0;border-radius:0}
+.masterlist-search{position:relative;flex:1 1 144px;min-width:0}
+.ml-section-code-hint{display:block;margin-top:4px;color:#475569}
 .masterlist-search i{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#64748b;font-size:13px;pointer-events:none}
 .masterlist-search input{width:100%;height:40px;box-sizing:border-box;padding:0 12px 0 36px;border:1px solid #cbd5e1;border-radius:9px;background:#f8faff;color:#1e293b;font:13px Inter,sans-serif}
 .masterlist-search input:focus{outline:0;border-color:#2563eb;box-shadow:0 0 0 4px rgba(37,99,235,.1)}
 .masterlist-filter-btn{display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.mlx-section-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mlx-section-fields [hidden]{display:none}
+#createSectionError{grid-column:1/-1;margin:0;color:#b91c1c}
+.masterlist-toolbar-actions,.mlx-layout-toggle{display:inline-flex;align-items:center;gap:6px}
+.mlx-layout-toggle{gap:2px;padding:2px;border:1px solid #e4eaf1;border-radius:9px}
+.mlx-layout-toggle[hidden]{display:none}
+.mlx-layout-toggle button{display:grid;place-items:center;width:34px;height:34px;padding:0;border:0;border-radius:6px;background:#fff;color:#475569;font-size:14px;cursor:pointer}
+.mlx-layout-toggle button:hover{background:#f1f5f9}
+.mlx-layout-toggle button[aria-pressed="true"]{background:#eaf1fd;color:#1d4ed8}
+.mlx-layout-toggle button:focus-visible{outline:2px solid #2563eb;outline-offset:1px}
 body[data-page="masterlist"] .card{border:1px solid #dbeafe!important;border-radius:16px!important;background:#fff!important;box-shadow:0 8px 24px rgba(15,23,42,.045)!important}
 body[data-page="masterlist"] .masterlist-section-block{overflow:hidden;margin-bottom:16px!important;border:1px solid #dbeafe!important;border-radius:16px!important;box-shadow:0 8px 24px rgba(15,23,42,.045)!important}
 /* The rule that tinted the block head is gone. It targeted
@@ -662,18 +703,10 @@ body[data-page="masterlist"] .masterlist-table tbody tr:last-child td{border-bot
    student nobody has placed yet as a student whose code failed to load. */
 .ml-section{color:#0f172a;font-weight:700;letter-spacing:.02em}
 .ml-section-none{color:#94a3b8;font-weight:600;font-style:italic;letter-spacing:0}
-/* Status. Four tones, all quiet: a roster is not an alert dashboard, and a
-   column of saturated pills would out-shout the names it sits beside. "Not
-   recorded" is deliberately greyed and worded, not blanked - an empty pill
-   reads as a rendering failure, which is the one thing it must not do. */
+/* Use a distinct badge for recorded withdrawals. */
 .ml-status{display:inline-block;padding:3px 10px;border-radius:6px;font-size:14px;font-weight:700;letter-spacing:.03em;white-space:nowrap}
 .ml-status-good{background:#e7f6ec;color:#15803d}
-.ml-status-watch{background:#fef3c7;color:#b45309}
-.ml-status-plain{background:#eef2f6;color:#475569}
-/* Not recorded is real information - "no status on file" - not decoration, so it
-   is worded and toned like the other three rather than faded to the point where
-   it reads as a smudge beside text that is now 15px. */
-.ml-status-unknown{background:transparent;color:#64748b;font-style:italic;font-weight:600;padding-left:0}
+.ml-status-dropped{background:#fee2e2;color:#991b1b}
 /* The block heading. A block is a program-year-TERM cohort, so the heading
    names exactly that and nothing more. The section codes are a roll-up of
    the students inside it, not part of what defines it - one program+year+term
@@ -703,7 +736,7 @@ body[data-page="masterlist"] .masterlist-table tbody tr:last-child td{border-bot
 }
 .ml-block-head::before{
   content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
-  background:linear-gradient(180deg,#2563eb,#1e40af)
+  background:var(--course-color,#2563eb)
 }
 .ml-block-id{min-width:0;flex:1 1 320px}
 .ml-block-lead{
@@ -749,12 +782,6 @@ body[data-page="masterlist"] .masterlist-table tbody tr:last-child td{border-bot
 .ml-section-chip-over{border-color:#fcd34d;background:#fffbeb;color:#b45309}
 .ml-section-chip-over .ml-section-chip-n{background:#fde68a;color:#92400e}
 .ml-block-unassigned{color:#b45309;font-weight:600}
-/* The count line under the buttons. Quiet by default: it is a status
-   readout, not a call to action, and the buttons above already say
-   what to do about it. */
-.masterlist-section-status{margin:2px 0 0;font-size:12px;color:#64748b;line-height:1.5}
-.masterlist-section-status i{margin-right:4px;color:#b45309}
-.masterlist-section-status strong{color:#b45309;font-variant-numeric:tabular-nums}
 /* Narrow: the lead wraps rather than shrinking, so the cohort name stays the
    largest text on the line down to a phone. */
 @media(max-width:640px){
@@ -781,7 +808,12 @@ body[data-page="masterlist"] .masterlist-table tbody tr:last-child td{border-bot
 }
 .ml-table-tag i{color:#94a3b8;font-size:11px}
 .ml-table-tag span{color:#475569;font-weight:700;font-variant-numeric:tabular-nums}
-@media(max-width:640px){.masterlist-header{padding:21px 18px}.masterlist-header h1{font-size:25px}.masterlist-actionbar{flex-direction:column}.masterlist-action-group{width:100%}.masterlist-action-buttons .btn{flex:1 1 100%;justify-content:center}.masterlist-toolbar{align-items:stretch}.masterlist-search{flex-basis:100%}.masterlist-filter-btn{justify-content:center}}
+@media(max-width:640px){
+  .masterlist-header h1{font-size:26px}
+  .masterlist-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .masterlist-stat{padding:11px 12px}
+}
+@media(max-width:460px){.mlx-section-fields{grid-template-columns:1fr}}
 /* Narrow widths. The fixed tracks add up to more than a phone can show, and
    a fixed-layout table squeezed below that does not reflow - it crushes the
    one flexible track, which is the name, down to a single letter. So the table
@@ -797,200 +829,121 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
 @media(prefers-reduced-motion:reduce){body[data-page="masterlist"] .masterlist-table tbody tr{transition:none}}
 </style>
 
-<main class="main">
-    <header class="masterlist-header">
-        <div>
-            <div class="masterlist-kicker"><i class="fas fa-table-list"></i> Registrar directory</div>
-            <h1>Masterlist</h1>
-            <p>Search, filter, and send the full student list. Open a section chip in a block heading to rename it or change who is in it. Codes follow the format 11001 (year 1, 1st semester, section 1).</p>
-        </div>
+<?php
+    $node = $folderNode;
+    if ($node) {
+        $nodeMissing = !$node['exists'];
+        if ($nodeMissing) {
+            $node = mlf_resolve($folderTree, '');
+        }
+        $isLeaf = $node['level'] === 'section';
+        $crumbs = $node['breadcrumbs'];
+        $lastCrumb = array_key_last($crumbs);
 
-        <!-- THE VIEWS OF THE SAME RECORDS.
-             There are three: the flat list is what gets printed and
-             signed, the Folders table shows every folder on one
-             expandable page, and the Folders browser walks into one
-             folder at a time the way a shared drive does — click BSIT
-             and you are inside BSIT.
-
-             There is NO view toggle in the header any more. All three
-             buttons are gone: Browse, Table, List. What replaced a
-             choice is a default — the browser is simply what this page
-             IS, and ?view=folders and ?view=list still render in full
-             for anyone holding the URL.
-
-             So the header no longer states which view you are in. That
-             is a real loss and it is deliberate: the one button that
-             was left said nothing the page did not already say, and
-             three buttons advertised two ways into a module that has
-             one. The view a reader is in is now visible from the page
-             itself — folder tiles, or a ledger.
-
-             $carryFilters stays. The toggle was its first caller, but
-             the BROWSER's folder links (below) are the second: without
-             it, clicking from a filtered folder tree into another
-             folder would silently drop the filters. -->
-        <?php
-        // The filter part of a link that changes WHERE you are looking:
-        // the dimensions the reader already chose, minus the
-        // view/location keys that are about to be replaced anyway.
-        //
-        // This used to be only the view toggle. That toggle is gone,
-        // so this closure looks vestigial at first glance and is not —
-        // the folder links further down are what still need it. Do not
-        // delete it on the grounds that "the toggle went away".
-        $carryFilters = static function (array $drop) use ($anyFilterActive): string {
-            if (!$anyFilterActive) {
-                return '';
-            }
-            $kept = array_diff_key($_GET, $drop);
-            return $kept ? '&amp;' . http_build_query($kept) : '';
-        };
-        ?>
-    </header>
-
-    <!-- Action bar: one group. Both section-creation entry points (auto-assign
-         and Create Section) are gone, so the bar no longer splits into
-         "section tools" and "output". What is left is the hand-off, and the
-         status line under it still reports the work that has yet to be done. -->
-    <section class="masterlist-actionbar" aria-label="Masterlist actions">
-        <div class="masterlist-action-group">
-            <span class="masterlist-action-label">Output &amp; handoff</span>
-            <div class="masterlist-action-buttons">
-                <button type="button" class="btn btn-primary" onclick="sendList()" title="Send the masterlist to the Academic Strand / Course Assignment module (CMS)">
-                    <i class="fas fa-paper-plane"></i> Send List
-                </button>
-                <div class="export-wrap" style="position:relative;">
-                    <button class="btn btn-secondary" id="exportBtn"><i class="fas fa-download"></i> Export</button>
-                    <div class="export-menu" id="exportMenu" style="position:absolute;top:100%;right:0;z-index:50;background:white;border:1px solid #e2e8f0;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,0.1);min-width:160px;padding:4px;margin-top:4px;display:none;">
-                        <a href="#" onclick="exportCSV()" style="display:block;padding:8px 12px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;border-radius:6px;"><i class="fas fa-file-csv"></i> Export CSV</a>
-                        <a href="#" onclick="exportExcel()" style="display:block;padding:8px 12px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;border-radius:6px;"><i class="fas fa-file-excel"></i> Export Excel</a>
-                        <a href="#" onclick="window.print()" style="display:block;padding:8px 12px;font-size:12px;font-weight:600;color:#1e293b;text-decoration:none;border-radius:6px;"><i class="fas fa-file-pdf"></i> Export PDF</a>
-                    </div>
-                </div>
-            </div>
-            <p class="masterlist-section-status" id="sectionStatus">
-                <?php if ($studentsTotal === 0): ?>
-                    No students on file yet.
-                <?php elseif ($unassignedCount === 0): ?>
-                    <i class="fas fa-check-circle"></i> All <?= $studentsTotal ?> student(s) are in a section.
-                <?php else: ?>
-                    <i class="fas fa-user-clock"></i>
-                    <strong><?= $unassignedCount ?></strong> of <?= $studentsTotal ?> student(s) still need a section
-                    &mdash; not listed below
-                    <?php if ($sectionTotal > 0): ?>
-                        &middot; <?= $sectionTotal ?> section(s) so far
-                    <?php endif; ?>
-                <?php endif; ?>
-            </p>
-        </div>
-    </section>
-
-    <!-- Toolbar: the search box and Filter. Create Section is gone - a new
-         section code is no longer minted from this page; the chips in the
-         block headings still open Edit / Manage Students for sections that
-         already exist.
-
-         "Select all shown" and the "Showing N student(s)" count describe the
-         PRINTABLE LIST, not a folder: they counted rows in every cohort on
-         file and fed the bulk bar, which acts on those rows. Leaving them on
-         the Browse view offered a checkbox that ticked nothing and a count
-         that did not describe the folder actually open, so they are shown
-         only where they are true. The search box is kept on both - it is
-         wired to whichever table the current view renders. -->
-    <section class="masterlist-toolbar" aria-label="Masterlist filters">
-        <div class="masterlist-search">
-            <i class="fas fa-search"></i>
-            <input type="text" id="masterlistSearch" name="q" class="form-control"
-                   placeholder="<?= $view === 'explore'
-                       ? 'Search this folder by name, student no., email…'
-                       : 'Search by name, student no., course…' ?>">
-        </div>
-        <button type="button" class="btn btn-primary masterlist-filter-btn" onclick="openFilterSearchModal()">
-            <i class="fas fa-sliders"></i> Filter
-            <?php if ($anyFilterActive): ?>
-                <span style="background:#dc2626;color:#fff;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;">Active</span>
-            <?php endif; ?>
-        </button>
-        <?php if ($view === 'list'): ?>
-            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#475569;cursor:pointer;">
-                <input type="checkbox" id="selectAllPage" style="width:16px;height:16px;accent-color:#2563eb;"> Select all shown
-            </label>
-            <span style="font-size:13px;color:#64748b;">Showing <strong id="showingCount"><?= $totalStudents ?></strong> student(s)</span>
-        <?php else: ?>
-            <span style="font-size:13px;color:#64748b;">
-                <?php if ($view === 'explore' && $folderNode): ?>
-                    In <strong><?= htmlspecialchars((string) $folderNode['name']) ?></strong>:
-                    <strong id="showingCount"><?= $view === 'explore' ? count($folderNode['students']) : 0 ?></strong> student(s)
-                <?php endif; ?>
-            </span>
-        <?php endif; ?>
-    </section>
-
-    <!-- Bulk action bar -->
-    <div class="bulk-bar" id="bulkBar" style="display:none;padding:10px 16px;background:#eef4ff;border:1px solid #bfdbfe;border-radius:12px;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;box-shadow: 0 1px 3px rgba(0,0,0,0.08);">
-        <span style="font-size:13px;font-weight:600;color:#1d4ed8;" id="bulkCount">0 selected</span>
-        <button class="btn btn-secondary btn-sm" onclick="exportSelectedCSV()"><i class="fas fa-file-csv"></i> Export CSV</button>
-        <button class="btn btn-secondary btn-sm" onclick="printSelected()"><i class="fas fa-print"></i> Print</button>
-        <button class="btn btn-danger btn-sm" onclick="bulkArchive()"><i class="fas fa-archive"></i> Archive</button>
-        <a class="btn btn-secondary btn-sm" href="rfid-cards.php"><i class="fas fa-credit-card"></i> Assign RFID</a>
-    </div>
-
-    <div id="masterlistContent">
-<?php if ($view === 'explore' && $folderNode): ?>
-        <?php
-        // THE FOLDER BROWSER.
-        //
-        // Not a table with folders in it — a real browser. The page
-        // is always standing at exactly ONE folder: the root holding
-        // program folders, or inside BSIT holding year folders, or
-        // inside a section holding the roster it contains. Clicking a
-        // folder goes INTO it.
-        //
-        // mlf_resolve() already decided what that one folder holds —
-        // its breadcrumbs, its sub-folders, and for a section, its
-        // students. This markup only places them. The alternative,
-        // rendering the whole tree on one long page, was tried and is
-        // the wrong shape: it cannot answer "show me BSIT" without
-        // making the reader find BSIT in the middle of everything.
-        //
-        // Navigation is real links, not JS. The location is the URL,
-        // so a folder can be bookmarked, pasted into an email to a
-        // department, and reached with Back.
-        $node       = $folderNode;
-        $isLeaf     = $node['level'] === 'section';
-        $carryQuery = $carryFilters(['view' => 1, 'open' => 1, 'path' => 1]);
+        // Keep filters when following a folder link.
+        $kept = array_diff_key($_GET, ['view' => 1, 'open' => 1, 'path' => 1]);
+        $carryQuery = $anyFilterActive && $kept ? '&amp;' . http_build_query($kept) : '';
         $toFolder   = static function (string $path) use ($carryQuery): string {
             return 'masterlist.php?view=explore'
                  . ($path === '' ? '' : '&amp;path=' . rawurlencode($path))
                  . $carryQuery;
         };
-        // mlf_resolve() hands back breadcrumbs that END at the folder
-        // you are standing in. So the ancestors are the links and the
-        // LAST crumb is the one you are already on — it renders as
-        // plain text. Appending $node['name'] as well, as an earlier
-        // draft of this markup did, printed "BSIT / Year 1 / 11001 /
-        // 11001".
-        //
-        // The second branch is the stale-link case: mlf_resolve()
-        // returns the root with exists=false when the path names
-        // nothing. Showing that root as-is would render an empty
-        // folder screen under a message promising a list, so the root
-        // is re-resolved here and the programs are shown for real.
-        $nodeMissing = !$node['exists'];
-        if ($nodeMissing) {
-            $node = mlf_resolve($folderTree, '');
+    }
+    $searchLabel = $node && !$isLeaf
+        ? ($node['level'] === 'root' ? 'Search programs' : 'Search folders')
+        : 'Search by name, student number, or email';
+    $sectionContext = null;
+    if ($node && $isLeaf && $node['section'] !== MLF_NO_SECTION) {
+        $member = $node['saved_section'] ?? $node['students'][0] ?? null;
+        if ($member && !empty($member['course']) && !empty($member['year_level'])) {
+            $sectionContext = array_intersect_key($member, array_flip(['course', 'year_level', 'semester', 'school_year', 'section', 'major']));
+            $sectionContext['path'] = $node['path'];
+            $sectionContext['saved'] = isset($node['saved_section']);
         }
-        $crumbs  = $node['breadcrumbs'];
-        $lastCrumb = array_key_last($crumbs);
-        ?>
+    }
+    $emptySection = $node && $isLeaf && !$node['students'];
+    $sectionPeriod = match ($node['saved_section']['semester'] ?? '') {
+        '1st' => '1st semester',
+        '2nd' => '2nd semester',
+        'summer' => 'Summer',
+        'T1' => 'Term 1',
+        'T2' => 'Term 2',
+        'T3' => 'Term 3',
+        default => '',
+    };
+    $studentEditLink = static function (int $studentId) use ($node): string {
+        $query = http_build_query([
+            'masterlist_action' => 'edit',
+            'masterlist_path' => $node['path'] ?? '',
+            'student_id' => $studentId,
+        ]);
+        return htmlspecialchars('students.php?' . $query, ENT_QUOTES, 'UTF-8');
+    };
+?>
+<main class="main">
+    <header class="masterlist-header">
+        <div class="masterlist-header-copy">
+            <div class="masterlist-kicker"><i class="fas fa-table-list" aria-hidden="true"></i> Registrar directory</div>
+            <h1>Masterlist</h1>
+            <p>Search, filter, and send the full student list. Open a section chip in a block heading to rename it or change who is in it. Codes follow the format 11001 (year 1, 1st semester, section 1).</p>
+        </div>
+        <div class="masterlist-action-buttons">
+            <?php if ($sectionPrograms): ?>
+                <button type="button" class="btn btn-primary" id="openCreateSection"><i class="fas fa-folder-plus" aria-hidden="true"></i> Create Section</button>
+            <?php endif; ?>
+            <button type="button" class="btn btn-primary" onclick="sendList()" title="Send the masterlist to the Academic Strand / Course Assignment module (CMS)">
+                <i class="fas fa-paper-plane" aria-hidden="true"></i> Send List
+            </button>
+            <div class="export-wrap">
+                <button type="button" class="btn btn-secondary" id="exportBtn" aria-controls="exportMenu" aria-expanded="false">
+                    <i class="fas fa-download" aria-hidden="true"></i> Export
+                </button>
+                <div class="export-menu" id="exportMenu" hidden>
+                    <?php if ($node): ?>
+                        <a href="../api/masterlist-folders.php?action=export&amp;path=<?= rawurlencode((string) $node['path']) ?>">
+                            <i class="fas fa-file-zipper" aria-hidden="true"></i>
+                            <?= $node['level'] === 'root' ? 'Download all folders (ZIP)' : 'Download this folder (ZIP)' ?>
+                        </a>
+                    <?php elseif ($view === 'list'): ?>
+                        <a href="#" onclick="exportCSV()"><i class="fas fa-file-csv" aria-hidden="true"></i> Export CSV</a>
+                        <a href="#" onclick="exportExcel()"><i class="fas fa-file-excel" aria-hidden="true"></i> Export Excel</a>
+                    <?php endif; ?>
+                    <a href="#" onclick="window.print()"><i class="fas fa-file-pdf" aria-hidden="true"></i> Export PDF</a>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <section class="masterlist-summary" aria-label="Masterlist summary">
+        <div class="masterlist-stat">
+            <i class="fas fa-user-group" aria-hidden="true"></i>
+            <strong><?= number_format($studentsTotal) ?></strong>
+            <span>Students in Masterlist</span>
+        </div>
+        <div class="masterlist-stat masterlist-stat-programs">
+            <i class="fas fa-folder" aria-hidden="true"></i>
+            <strong><?= number_format(count($offeredCourses)) ?></strong>
+            <span>Programs</span>
+        </div>
+        <div class="masterlist-stat masterlist-stat-sections">
+            <i class="fas fa-layer-group" aria-hidden="true"></i>
+            <strong><?= number_format($sectionTotal) ?></strong>
+            <span>Sections</span>
+        </div>
+        <div class="masterlist-stat masterlist-stat-unassigned" id="sectionStatus">
+            <i class="fas fa-user-clock" aria-hidden="true"></i>
+            <strong><?= number_format($unassignedCount) ?></strong>
+            <span>Students without a section</span>
+        </div>
+    </section>
+
+    <div id="masterlistContent">
+    <?php if ($node): ?>
         <div class="mlx-browser card">
-            <!-- Where you are. The root crumb is always present so
-                 there is always one click back to the top, which is
-                 the thing a drive always gives you and a tree does
-                 not. -->
+            <?php if ($crumbs): ?>
             <nav class="mlx-crumbs" aria-label="Folder path">
                 <a class="mlx-crumb mlx-crumb-root" href="<?= $toFolder('') ?>">
-                    <i class="fas fa-hard-drive"></i> Masterlist
+                    Program folders
                 </a>
                 <?php foreach ($crumbs as $crumbIndex => $crumb): ?>
                     <i class="fas fa-chevron-right mlx-crumb-sep" aria-hidden="true"></i>
@@ -1009,7 +962,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                         : '';
                     ?>
                     <?php if ($crumbIndex === $lastCrumb): ?>
-                        <span class="mlx-crumb mlx-crumb-here"
+                        <span class="mlx-crumb mlx-crumb-here" aria-current="location"
                               <?php if ($cTitle !== ''): ?> title="<?= htmlspecialchars($cTitle) ?>"<?php endif; ?>>
                             <?= htmlspecialchars($cLabel) ?>
                         </span>
@@ -1025,6 +978,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                 <?php endforeach; ?>
             </nav>
 
+            <?php endif; ?>
             <?php if ($nodeMissing): ?>
                 <!-- The URL named a folder that is not there — a stale
                      link, or a section that has since been renamed.
@@ -1039,55 +993,49 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                 </div>
             <?php endif; ?>
 
-            <div class="mlx-head">
-                <div>
-                    <div class="mlx-title">
-                        <i class="fas <?= $isLeaf ? 'fa-file-lines' : ($node['level'] === 'root' ? 'fa-hard-drive' : 'fa-folder-open') ?>"></i>
+            <div class="mlx-head<?= $isLeaf ? ' mlx-section-head' : '' ?>">
+                <div class="mlx-heading">
+                    <?php if ($isLeaf): ?>
+                        <span class="mlx-section-icon" aria-hidden="true"><i class="fas fa-clipboard-list"></i></span>
+                    <?php endif; ?>
+                    <div>
                         <?php
-                        // The heading is the program name when the reader
-                        // is standing in a program. Shown as its acronym,
-                        // for the same reason the tile is: this is a
-                        // list of programs in the reader's mind, and the
-                        // full title is the tooltip.
-                        $hTitle = $node['level'] === 'program'
-                            ? courseDisplayTitle((string) $node['name'])
-                            : '';
+                        $folderTitle = $node['level'] === 'program'
+                            ? courseDisplay((string) $node['name'])
+                            : ($node['level'] === 'root' ? 'Program folders' : (string) $node['name']);
+                        $fullTitle = $node['level'] === 'program' ? courseDisplayTitle((string) $node['name']) : '';
                         ?>
-                        <span <?php if ($hTitle !== ''): ?>
-                            title="<?= htmlspecialchars($hTitle) ?>"
-                            aria-label="<?= htmlspecialchars((string) $node['name']) ?>"
-                        <?php endif; ?>><?= htmlspecialchars(
-                            $node['level'] === 'program'
-                                ? courseDisplay((string) $node['name'])
-                                : (string) $node['name']
-                        ) ?></span>
-                    </div>
-                    <div class="mlx-sub">
+                        <h2 class="mlx-title"<?= $fullTitle !== '' ? ' title="' . htmlspecialchars($fullTitle) . '"' : '' ?>>
+                            <?= $sectionContext ? 'Section ' : '' ?><?= htmlspecialchars($folderTitle) ?>
+                        </h2>
                         <?php if ($isLeaf): ?>
-                            <?= (int) $node['count'] ?> student<?= (int) $node['count'] === 1 ? '' : 's' ?>
-                            &middot; section <strong><?= htmlspecialchars((string) ($node['section'] ?? '')) ?></strong>
-                            &middot; <?php
-                                // The program named beside the section,
-                                // as its acronym - same rule as the tile
-                                // and the breadcrumb above.
-                                $pName  = (string) ($node['program'] ?? '');
-                                $pTitle = courseDisplayTitle($pName);
-                                ?><span <?php if ($pTitle !== ''): ?>
-                                    title="<?= htmlspecialchars($pTitle) ?>"
-                                    aria-label="<?= htmlspecialchars($pName) ?>"
-                                <?php endif; ?>><?= htmlspecialchars(courseDisplay($pName)) ?></span>
-                            / <?= htmlspecialchars((string) ($node['year'] ?? '')) ?>
-                        <?php elseif ($node['level'] === 'root'): ?>
-                            <?= count($node['folders']) ?> program folder<?= count($node['folders']) === 1 ? '' : 's' ?>
-                            &middot; <?= (int) $folderTotal ?> student<?= (int) $folderTotal === 1 ? '' : 's' ?> on file
-                        <?php else: ?>
-                            <?= count($node['folders']) ?> folder<?= count($node['folders']) === 1 ? '' : 's' ?>
-                            &middot; <?= (int) $node['count'] ?> student<?= (int) $node['count'] === 1 ? '' : 's' ?>
+                            <div class="mlx-section-meta">
+                                <span class="mlx-roster-count"><?= number_format((int) $node['count']) ?> student<?= (int) $node['count'] === 1 ? '' : 's' ?></span>
+                                <?php if (!empty($node['saved_section']['school_year'])): ?>
+                                    <span><?= htmlspecialchars($node['saved_section']['school_year']) ?></span>
+                                <?php endif; ?>
+                                <?php if ($sectionPeriod !== ''): ?>
+                                    <span><?= htmlspecialchars($sectionPeriod) ?></span>
+                                <?php endif; ?>
+                            </div>
+                            <?php if ($node['section'] === MLF_NO_SECTION): ?>
+                                <p class="mlx-sub">Active students can be assigned after their status is changed to Enrolled.</p>
+                            <?php endif; ?>
+                        <?php elseif ($node['level'] !== 'root'): ?>
+                            <p class="mlx-sub"><?= (int) $node['count'] ?> student<?= (int) $node['count'] === 1 ? '' : 's' ?> in this folder</p>
+                        <?php elseif ($anyFilterActive): ?>
+                            <p class="mlx-sub"><?= $folderTotal ?> student<?= $folderTotal === 1 ? '' : 's' ?> match the filters</p>
                         <?php endif; ?>
                     </div>
                 </div>
                 <div class="mlx-actions">
-                    <?php if ((string) $node['path'] !== ''): ?>
+                    <?php if ($sectionContext): ?>
+                        <?php if (!$emptySection || $anyFilterActive): ?>
+                            <button type="button" class="btn btn-primary" id="openAssignSection"><i class="fas fa-user-plus" aria-hidden="true"></i> Assign Students</button>
+                        <?php endif; ?>
+                        <button type="button" class="btn btn-secondary btn-sm" id="openEditFolderSection"><i class="fas fa-pen" aria-hidden="true"></i> Edit Section</button>
+                    <?php endif; ?>
+                    <?php if (!$isLeaf && (string) $node['path'] !== ''): ?>
                         <a class="btn btn-secondary btn-sm" href="<?= $toFolder((string) $node['parent']) ?>">
                             <i class="fas fa-arrow-left"></i> Up one level
                         </a>
@@ -1103,21 +1051,62 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                             </a>
                         <?php endif; ?>
                     <?php endif; ?>
-                    <?php if ((int) $node['count'] > 0): ?>
-                        <!-- The whole subtree, not just what is on screen. -->
-                        <a class="btn btn-secondary btn-sm"
-                           href="../api/masterlist-folders.php?action=export&amp;path=<?= rawurlencode((string) $node['path']) ?>">
-                            <i class="fas fa-file-zipper"></i> Download
-                        </a>
-                    <?php endif; ?>
                 </div>
             </div>
-<?php if ($node['folders']): ?>
+    <?php endif; ?>
+
+    <?php if (!$emptySection || $anyFilterActive): ?>
+    <section class="masterlist-toolbar" aria-label="Masterlist filters">
+        <?php if ($view === 'list' || ($node && ($node['folders'] || $node['students']))): ?>
+            <div class="masterlist-search">
+                <i class="fas fa-search" aria-hidden="true"></i>
+                <input type="search" id="masterlistSearch" class="form-control"
+                       placeholder="<?= htmlspecialchars($searchLabel) ?>" aria-label="<?= htmlspecialchars($searchLabel) ?>">
+            </div>
+        <?php endif; ?>
+        <div class="masterlist-toolbar-actions">
+            <button type="button" class="btn btn-secondary masterlist-filter-btn" onclick="openFilterSearchModal()">
+                <i class="fas fa-sliders" aria-hidden="true"></i> Filter<?= $anyFilterActive ? ' (active)' : '' ?>
+            </button>
+            <?php if ($node && $node['folders']): ?>
+                <div class="mlx-layout-toggle" role="group" aria-label="Folder layout" hidden>
+                    <button type="button" data-folder-layout="grid" aria-label="Grid view" title="Grid view" aria-controls="mlxFolders" aria-pressed="true">
+                        <i class="fas fa-grip" aria-hidden="true"></i>
+                    </button>
+                    <button type="button" data-folder-layout="list" aria-label="List view" title="List view" aria-controls="mlxFolders" aria-pressed="false">
+                        <i class="fas fa-list" aria-hidden="true"></i>
+                    </button>
+                </div>
+            <?php endif; ?>
+        </div>
+        <?php if ($view === 'list'): ?>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#475569;cursor:pointer;">
+                <input type="checkbox" id="selectAllPage" style="width:16px;height:16px;accent-color:#2563eb;"> Select all shown
+            </label>
+            <span style="font-size:13px;color:#64748b;">Showing <strong id="showingCount"><?= $totalStudents ?></strong> student(s)</span>
+        <?php endif; ?>
+    </section>
+    <?php endif; ?>
+
+    <?php if ($view === 'list'): ?>
+    <!-- Bulk action bar -->
+    <div class="bulk-bar" id="bulkBar" style="display:none;padding:10px 16px;background:#eef4ff;border:1px solid #bfdbfe;border-radius:12px;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;box-shadow: 0 1px 3px rgba(0,0,0,0.08);">
+        <span style="font-size:13px;font-weight:600;color:#1d4ed8;" id="bulkCount">0 selected</span>
+        <button class="btn btn-secondary btn-sm" onclick="exportSelectedCSV()"><i class="fas fa-file-csv"></i> Export CSV</button>
+        <button class="btn btn-secondary btn-sm" onclick="printSelected()"><i class="fas fa-print"></i> Print</button>
+        <button class="btn btn-danger btn-sm" onclick="bulkArchive()"><i class="fas fa-archive"></i> Archive</button>
+        <a class="btn btn-secondary btn-sm" href="rfid-cards.php"><i class="fas fa-credit-card"></i> Assign RFID</a>
+    </div>
+
+    <?php endif; ?>
+
+    <?php if ($node): ?>
+        <?php if ($node['folders']): ?>
                 <!-- FOLDERS. Each one is a link to go INTO it, which is
                      the whole interaction: there is no expand arrow
                      here, because nothing on this screen reveals
                      anything else on this screen. -->
-                <div class="mlx-folders">
+                <div class="mlx-folders" id="mlxFolders">
                     <?php foreach ($node['folders'] as $folder):
                         $fCount  = (int) $folder['count'];
                         $fInside = (int) $folder['subfolders'];
@@ -1137,19 +1126,25 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                         $fTitle  = $fIsProgram
                             ? courseDisplayTitle((string) $folder['name'])
                             : '';
+                        $fColor = $fIsProgram && !$folder['unassigned']
+                            ? courseColor($folder['name'])
+                            : '';
                         ?>
-                        <a class="mlx-tile <?= $folder['unassigned'] ? 'is-unassigned' : '' ?>"
+                        <a class="mlx-tile<?= $folder['unassigned'] ? ' is-unassigned' : '' ?>"
                            href="<?= $toFolder((string) $folder['path']) ?>"
+                           <?php if ($fColor !== ''): ?>
+                               style="--course-color:#<?= htmlspecialchars($fColor) ?>"
+                           <?php endif; ?>
                            <?php if ($fTitle !== ''): ?>
                                title="<?= htmlspecialchars($fTitle) ?>"
                                aria-label="<?= htmlspecialchars((string) $folder['name']) ?>"
                            <?php endif; ?>>
-                            <i class="fas fa-folder mlx-tile-icon"></i>
+                            <i class="fas fa-folder mlx-tile-icon" aria-hidden="true"></i>
                             <span class="mlx-tile-body">
                                 <span class="mlx-tile-name"><?= htmlspecialchars($fName) ?></span>
                                 <span class="mlx-tile-meta">
                                     <?= $fCount ?> student<?= $fCount === 1 ? '' : 's' ?>
-                                    <?php if ($fInside > 0): ?>
+                                    <?php if ($fInside > 0 && (!$fIsProgram || $fInside !== 4)): ?>
                                         &middot; <?= $fInside ?> folder<?= $fInside === 1 ? '' : 's' ?> inside
                                     <?php endif; ?>
                                 </span>
@@ -1181,7 +1176,18 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
             <?php endif; ?>
 
 
-        <?php if ($isLeaf): ?>
+        <?php if ($emptySection): ?>
+                <div class="mlx-section-empty">
+                    <span class="mlx-section-empty-icon" aria-hidden="true"><i class="fas fa-users"></i></span>
+                    <h3><?= $anyFilterActive ? 'No students match these filters' : 'No students assigned yet' ?></h3>
+                    <?php if ($anyFilterActive): ?>
+                        <a class="mlx-clear-section-filters" href="masterlist.php?path=<?= rawurlencode((string) $node['path']) ?>">Clear filters</a>
+                    <?php elseif ($sectionContext): ?>
+                        <p>Select students from your program to build this section’s roster.</p>
+                        <button type="button" class="btn btn-primary" id="openAssignSection"><i class="fas fa-user-plus" aria-hidden="true"></i> Assign Students</button>
+                    <?php endif; ?>
+                </div>
+        <?php elseif ($isLeaf): ?>
                 <?php
                 // THE ROSTER THIS FOLDER HOLDS.
                 //
@@ -1196,7 +1202,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                 // "Unassigned Section" is visible and fixable rather
                 // than missing.
                 ?>
-                <div class="mlx-roster-scroll">
+                <div class="mlx-roster-scroll" tabindex="0" role="region" aria-label="Section roster">
                     <!-- Deliberately NOT .masterlist-table.
                          That class is the printable List's ledger: it is
                          table-layout:fixed with hand-measured per-column
@@ -1213,6 +1219,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                         <thead>
                             <tr>
                                 <th class="mlx-x-no">#</th>
+                                <th class="mlx-student-action">Actions</th>
                                 <?php foreach (mlf_roster_columns() as $colLabel): ?>
                                     <th><?= htmlspecialchars((string) $colLabel) ?></th>
                                 <?php endforeach; ?>
@@ -1231,12 +1238,14 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                             // here. A handoff must carry what was filed.
                             $rosterCols    = mlf_roster_columns();
                             $rosterProgram = array_search('Program', $rosterCols, true);
+                            $rosterStatus = array_search('Status', $rosterCols, true);
                             $rowNo = 1;
                             foreach ($node['students'] as $student):
                                 $colNo = 0;
                                 ?>
-                                <tr>
+                                <tr<?= $student['status'] === 'dropped' ? ' class="ml-dropped-row"' : '' ?>>
                                     <td class="mlx-x-no"><?= (int) $rowNo++ ?></td>
+                                    <td class="mlx-student-action"><a class="btn btn-secondary btn-sm" href="<?= $studentEditLink((int) $student['id']) ?>">Edit</a></td>
                                     <?php foreach (mlf_roster_row((array) $student) as $fieldValue): ?>
                                         <?php if ($colNo === $rosterProgram):
                                             $progFull = trim((string) $fieldValue);
@@ -1244,6 +1253,8 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                                             <td<?php $progTitle = courseDisplayTitle($progFull);
                                                 if ($progTitle !== ''): ?>
                                                 title="<?= htmlspecialchars($progTitle) ?>"<?php endif; ?>><?= htmlspecialchars(courseDisplay($progFull)) ?: '<span class="mlx-na">&mdash;</span>' ?></td>
+                                        <?php elseif ($colNo === $rosterStatus): ?>
+                                            <td><?php if ($fieldValue === 'dropped'): ?><span class="ml-status ml-status-dropped">Dropped</span><?php else: ?><?= htmlspecialchars(studentStatusLabel($fieldValue) ?: $fieldValue) ?><?php endif; ?></td>
                                         <?php else: ?>
                                             <td><?= htmlspecialchars(trim((string) $fieldValue)) ?: '<span class="mlx-na">&mdash;</span>' ?></td>
                                         <?php endif; ?>
@@ -1251,9 +1262,6 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                                     <?php endforeach; ?>
                                 </tr>
                             <?php endforeach; ?>
-                            <?php if (!$node['students']): ?>
-                                <tr><td colspan="<?= 1 + count(mlf_roster_columns()) ?>" class="mlx-empty">This folder is empty.</td></tr>
-                            <?php endif; ?>
                         </tbody>
                     </table>
                 </div>
@@ -1264,11 +1272,11 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                 </div>
             <?php endif; ?>
 
-            <p class="mlf-table-note">
-                <i class="fas fa-circle-info"></i>
-                Click a folder to open it. This browser shows <strong>every</strong> student on file, including any not yet
-                placed in a section; the <strong>List</strong> view is the printable roster and leaves those out.
-            </p>
+            <?php if ($node['folders'] || $node['students']): ?>
+                <p class="mlx-search-empty" id="mlxSearchEmpty" role="status" hidden>
+                    <?= $isLeaf ? 'No students match your search.' : 'No folders match your search.' ?>
+                </p>
+            <?php endif; ?>
         </div>
 <?php endif; ?>
 <?php if ($view === 'folders' && $folderRows): ?>
@@ -1379,7 +1387,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                         $rProgramShort = courseDisplay($rProgram);
                         $rProgramTitle = courseDisplayTitle($rProgram);
                         ?>
-                        <tr class="mlf-row mlf-row-<?= $isFolder ? 'folder' : 'student' ?>"
+                        <tr class="mlf-row mlf-row-<?= $isFolder ? 'folder' : 'student' ?><?= !$isFolder && ($s['status'] ?? '') === 'dropped' ? ' ml-dropped-row' : '' ?>"
                             data-parent="<?= htmlspecialchars($parent) ?>"
                             data-path="<?= htmlspecialchars((string) $row['path']) ?>"
                             data-open="<?= $isOpen ? '1' : '0' ?>"
@@ -1455,7 +1463,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                                 $contact = trim((string) ($s['contact_number'] ?? ''));
                                 $email   = trim((string) ($s['email'] ?? ''));
                                 ?>
-                                <td class="mlf-c-status"><?= htmlspecialchars(trim((string) ($s['status'] ?? '')) ?: 'N/A') ?></td>
+                                <td class="mlf-c-status"><?php if (($s['status'] ?? '') === 'dropped'): ?><span class="ml-status ml-status-dropped">Dropped</span><?php else: ?><?= htmlspecialchars(studentStatusLabel($s['status'] ?? '') ?: 'N/A') ?><?php endif; ?></td>
                                 <td class="mlf-c-contact"><?= htmlspecialchars($contact !== '' ? $contact : 'N/A') ?></td>
                                 <td class="mlf-c-email"><?= htmlspecialchars($email !== '' ? $email : 'N/A') ?></td>
                                 <td class="mlf-c-dl">&mdash;</td>
@@ -1467,9 +1475,8 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
 
             <p class="mlf-table-note">
                 <i class="fas fa-circle-info"></i>
-                This view is an <strong>inventory</strong> &mdash; it lists every student on file, including
-                any not yet placed in a section. The <strong>List</strong> view is the printable roster and
-                leaves those out, because a row nobody could sign has no place on a signed sheet.
+                Active students and enrolled students waiting for assignment appear under <strong>Unassigned Section</strong>.
+                The printable roster includes enrolled students with a section and recorded withdrawals.
             </p>
         </div>
     <?php else: ?>
@@ -1506,17 +1513,16 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                              so the reader would go looking for a filter to
                              clear and find nothing to clear. -->
                         <p style="margin:0;">
-                            <?= (int) $unassignedCount ?> student(s) on file have not been assigned to a section yet,
-                            and this list only shows students who have one.
-                            Open a section chip in a block heading and use <strong>Manage Students</strong> to place them.
+                            <?= (int) $unassignedCount ?> student(s) are in <strong>Unassigned Section</strong>.
+                            Open a section folder and use <strong>Assign Students</strong> to place enrolled students.
                         </p>
                     <?php else: ?>
-                        <p style="margin:0;">There are no students on file yet.</p>
+                        <p style="margin:0;">There are no students eligible for this roster yet.</p>
                     <?php endif; ?>
                 </div>
             </div>
     <?php else: ?>            <?php foreach ($blocks as $block): ?>
-                <div class="card masterlist-section-block" style="margin-bottom: 16px;">
+                <div class="card masterlist-section-block" style="margin-bottom:16px;--course-color:#<?= htmlspecialchars($block['color']) ?>">
                     <!-- Names the program, the year, the term and the academic
                          year - everything the key groups by. It must show them
                          all: the blocks are separate tables now, and two
@@ -1654,28 +1660,9 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                                     // and 11011 hard to tell apart at a glance.
                                     $section = trim((string) ($student['section'] ?? ''));
 
-                                    // Status is a vocabulary, not free text, and 42 of
-                                    // the seeded rows carry an EMPTY string rather
-                                    // than null - so `?? 'Active'` never fired and the
-                                    // cell rendered a blank grey pill. ucfirst('') is
-                                    // '', so the badge said nothing at all. An empty
-                                    // status means "not recorded", which is a real
-                                    // state on this list and gets its own word; it
-                                    // must never be confused with enrolled.
-                                    $statusRaw = trim((string) ($student['status'] ?? ''));
-                                    if ($statusRaw === '') {
-                                        $statusLabel = 'Not recorded';
-                                        $statusTone  = 'unknown';
-                                    } elseif (in_array($statusRaw, ['active', 'enrolled'], true)) {
-                                        $statusLabel = ucfirst($statusRaw);
-                                        $statusTone  = 'good';
-                                    } elseif (in_array($statusRaw, ['at-risk', 'probation'], true)) {
-                                        $statusLabel = ucfirst($statusRaw);
-                                        $statusTone  = 'watch';
-                                    } else {
-                                        $statusLabel = ucfirst($statusRaw);
-                                        $statusTone  = 'plain';
-                                    }
+                                    $statusRaw = $student['status'];
+                                    $statusLabel = studentStatusLabel($statusRaw);
+                                    $statusTone = $statusRaw === 'dropped' ? 'dropped' : 'good';
 
                                     // Gender. An empty value is "not recorded",
                                     // not "unknown" and not a guess - the column
@@ -1742,7 +1729,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                                         $bday = $ts !== false ? date('d M Y', $ts) : '';
                                     }
                                 ?>
-                                    <tr data-student-id="<?= (int)$student['id'] ?>">
+                                    <tr data-student-id="<?= (int)$student['id'] ?>"<?= $statusRaw === 'dropped' ? ' class="ml-dropped-row"' : '' ?>>
                                         <td style="text-align:center;"><input type="checkbox" class="student-cb" value="<?= (int)$student['id'] ?>" style="width:15px;height:15px;accent-color:#2563eb;"></td>
                                         <td data-field="rowno" class="ml-rowno"><?= $i++ ?></td>
                                         <td data-field="student_number" class="ml-tok" title="<?= htmlspecialchars($student['student_number']) ?>"><?= htmlspecialchars($student['student_number']) ?></td>
@@ -1829,8 +1816,8 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                     <div class="form-group"><label>Section</label>
                         <select name="section" id="filterSection" class="form-control">
                             <option value="">All sections</option>
-                            <?php foreach ($sectionOptions as $row): ?>
-                                <option value="<?= htmlspecialchars($row['section']) ?>" <?= $filterSection === $row['section'] ? 'selected' : '' ?>><?= htmlspecialchars($row['section']) ?></option>
+                            <?php foreach ($sectionOptions as $sectionCode): ?>
+                                <option value="<?= htmlspecialchars($sectionCode) ?>" <?= $filterSection === $sectionCode ? 'selected' : '' ?>><?= htmlspecialchars($sectionCode) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -1883,6 +1870,49 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
     </div>
 </div>
 
+<?php if ($sectionPrograms): ?>
+<div class="modal-overlay" id="createSectionModal">
+    <div class="modal-content" style="max-width:540px;">
+        <div class="modal-header">
+            <h2>Create Section</h2>
+            <button type="button" class="modal-close" data-close-create-section aria-label="Close"><i class="fas fa-times"></i></button>
+        </div>
+        <form id="createSectionForm">
+            <div class="modal-body mlx-section-fields">
+                <div class="form-group"><label for="newSectionCourse">Program</label>
+                    <select id="newSectionCourse" name="course" class="form-control" required>
+                        <option value="">Select program</option>
+                        <?php foreach ($sectionPrograms as $name => $majors): ?>
+                            <option value="<?= htmlspecialchars($name) ?>"><?= htmlspecialchars(courseDisplay($name)) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="form-group" id="newSectionMajorGroup" hidden><label for="newSectionMajor">SHS strand or cluster</label>
+                    <select id="newSectionMajor" name="major" class="form-control"></select>
+                </div>
+                <div class="form-group"><label for="newSectionLevel">Year level</label>
+                    <select id="newSectionLevel" name="year_level" class="form-control" required></select>
+                </div>
+                <div class="form-group"><label for="newSectionPeriod">Academic period</label>
+                    <select id="newSectionPeriod" name="semester" class="form-control" required>
+                        <option value="1st">1st Semester</option><option value="2nd">2nd Semester</option><option value="summer">Summer</option>
+                        <option value="T1" hidden>Term 1</option><option value="T2" hidden>Term 2</option><option value="T3" hidden>Term 3</option>
+                    </select>
+                </div>
+                <div class="form-group"><label for="newSectionSchoolYear">School year</label>
+                    <input id="newSectionSchoolYear" name="school_year" class="form-control" placeholder="2026-2027" pattern="[0-9]{4}-[0-9]{4}" required>
+                </div>
+                <p id="createSectionError" role="alert" hidden></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-close-create-section>Cancel</button>
+                <button type="submit" class="btn btn-primary">Create Section</button>
+            </div>
+        </form>
+    </div>
+</div>
+<?php endif; ?>
+
 <!-- Edit Section Modal -->
 <div class="modal-overlay" id="editSectionModal">
     <div class="modal-content" style="max-width: 560px;">
@@ -1890,7 +1920,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
         <div class="modal-body">
             <p style="font-size:13px;color:#64748b;margin-bottom:14px;">Changes to section <strong id="esOldSection" style="font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;">—</strong> apply to <strong id="esStudentCount">0</strong> student(s) at once.</p>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
-                <div class="form-group"><label>Section Code</label><input type="text" id="esSection" class="form-control" placeholder="11001" style="font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;"></div>
+                <div class="form-group"><label for="esSection">Section Code</label><input type="text" id="esSection" class="form-control" placeholder="11001" aria-describedby="esCodeHint" style="font-family:'JetBrains Mono',ui-monospace,Menlo,monospace;"><small id="esCodeHint" class="ml-section-code-hint">11001 means year 1, 1st semester, section 1.</small></div>
                 <div class="form-group"><label>School Year</label><input type="text" id="esSchoolYear" class="form-control" placeholder="2026-2027" list="csSyOptions"></div>
                 <div class="form-group"><label>Course</label><select id="esCourse" class="form-control"><option value="">Select course</option><?php
                             // Printed as the acronym, with the full name in
@@ -1902,8 +1932,8 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                             foreach (array_keys($offeredCourses) as $cname): ?>
                             <option value="<?= htmlspecialchars($cname) ?>"
                                     <?= courseDisplayTitle($cname) !== '' ? 'title="' . htmlspecialchars(courseDisplayTitle($cname)) . '"' : '' ?>><?= htmlspecialchars(courseDisplay($cname)) ?></option><?php endforeach; ?></select></div>
-                <div class="form-group"><label>Year Level</label><select id="esYear" class="form-control"><option value="">Select</option><?php foreach ($years as $row): ?><option value="<?= (int)$row['year_level'] ?>">Year <?= (int)$row['year_level'] ?></option><?php endforeach; ?></select></div>
-                <div class="form-group"><label>Semester</label><select id="esSemester" class="form-control"><option value="">Select</option><option value="1st">1st Semester</option><option value="2nd">2nd Semester</option><option value="summer">Summer</option></select></div>
+                <div class="form-group"><label>Year Level</label><select id="esYear" class="form-control"><option value="">Select</option><?php foreach ([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12] as $level): ?><option value="<?= $level ?>"><?= $level >= 11 ? 'Grade ' : 'Year ' ?><?= $level ?></option><?php endforeach; ?></select></div>
+                <div class="form-group"><label>Academic period</label><select id="esSemester" class="form-control"><option value="">Select</option><option value="1st">1st Semester</option><option value="2nd">2nd Semester</option><option value="summer">Summer</option><option value="T1">Term 1</option><option value="T2">Term 2</option><option value="T3">Term 3</option></select></div>
                 <div class="form-group"><label>Adviser</label><select id="esAdviser" class="form-control"><option value="">Not set</option><?php foreach ($advisers as $ad): ?><option value="<?= (int)$ad['id'] ?>"><?= htmlspecialchars($ad['full_name']) ?></option><?php endforeach; ?></select></div>
             </div>
             <p style="font-size:12px;color:#94a3b8;margin-top:8px;"><i class="fas fa-info-circle" style="margin-right:4px;"></i> The code's first two digits encode the year and the term. Changing them moves the whole section to a different block.</p>
@@ -1930,14 +1960,23 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
                 <div style="flex:1;min-width:200px;"><label style="display:block;font-size:11px;color:#64748b;margin-bottom:3px;font-weight:600;">Assign to</label><input type="text" id="wsTargetSection" class="form-control" readonly></div>
                 <button class="btn btn-primary" id="wsAssignBtn" onclick="assignSelectedToSection()"><i class="fas fa-user-check"></i> Assign Selected</button>
             </div>
-            <p style="font-size:12px;color:#94a3b8;margin-bottom:8px;"><i class="fas fa-info-circle" style="margin-right:4px;"></i><span id="wsCount">0</span> student(s) listed. Students with no year level are not listed — a section code is built from the year level, so they cannot hold one.</p>
+            <p style="font-size:12px;color:#475569;margin-bottom:8px;"><i class="fas fa-info-circle" style="margin-right:4px;"></i><span id="wsCount">0</span> student(s) listed. Only Enrolled students with a year level can be assigned.</p>
             <div id="wsAssignList" style="max-height:320px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:10px;"></div>
         </div>
     </div>
 </div>
 
 <script>
-const ASSIGNABLE_STUDENTS = <?= json_encode($assignableStudents) ?>;
+const FOLDER_SECTION = <?= json_encode($sectionContext, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+const FOLDER_LOCATION = <?= json_encode(array_column($node['breadcrumbs'] ?? [], 'name'), JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+<?php
+$sectionShsPrograms = array_intersect_key(shsPrograms(), $sectionPrograms);
+$sectionTermStrands = array_values(array_filter(array_merge(...array_values($sectionShsPrograms)),
+    static fn(string $strand) => shsFramework(['major' => $strand]) === 'strengthened'));
+?>
+const SECTION_SHS_PROGRAMS = <?= json_encode($sectionShsPrograms, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+const SECTION_SHS_TERMS = <?= json_encode($sectionTermStrands, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
+const ASSIGNABLE_STUDENTS = <?= json_encode($assignableStudents, JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?>;
 const RFID_MAP = <?= json_encode(array_map(fn($c) => ['card_uid' => $c['card_uid'], 'status' => $c['status'], 'expiry_date' => $c['expiry_date']], $rfidMap)) ?>;
 const ADVISER_NAMES = <?= json_encode($adviserNames) ?>;
 const SECTION_SUMMARIES = <?= json_encode(array_map(fn($s) => [
@@ -2013,8 +2052,7 @@ function warnDuplicateSection(hit) {
 
     errEl.textContent = 'Section ' + hit.code + ' is already in use for '
         + hit.course + ' / Year ' + hit.year + ' (' + termLabel + ') - '
-        + hit.count + ' student(s) already hold it. Saving will move '
-        + 'this section onto that one and merge them.';
+        + 'choose an unused section code.';
     errEl.style.display = 'block';
 
     // Toast once per distinct conflict, not once per keystroke. The
@@ -2075,7 +2113,11 @@ function openEditSection(ctx) {
     document.getElementById('esOldSection').textContent = ctx.section;
     document.getElementById('esSection').value = ctx.section;
     document.getElementById('esSchoolYear').value = ctx.school_year || '';
-    document.getElementById('esCourse').value = ctx.course || '';
+    const course = document.getElementById('esCourse');
+    if (ctx.course && !Array.from(course.options).some(option => option.value === ctx.course)) {
+        course.add(new Option(ctx.course, ctx.course));
+    }
+    course.value = ctx.course || '';
     document.getElementById('esYear').value = ctx.year_level || '';
     document.getElementById('esSemester').value = ctx.semester || '';
     document.getElementById('esAdviser').value = '';
@@ -2083,11 +2125,12 @@ function openEditSection(ctx) {
     // Counted from the full student list, not from whatever the page is
     // filtered to. This number is what the user is about to move, so a
     // section filter hiding 40 of its 50 members must not report "10".
-    const n = ASSIGNABLE_STUDENTS.filter(function (s) {
+    const n = SECTION_SUMMARIES.filter(function (s) {
         return (s.course || '') === (ctx.course || '')
-            && String(s.year_level || '') === String(ctx.year_level || '')
+            && String(s.year || '') === String(ctx.year_level || '')
+            && String(s.semester || '') === String(ctx.semester || '')
             && (s.section || '') === (ctx.section || '');
-    }).length;
+    }).reduce((total, section) => total + section.count, 0);
     document.getElementById('esStudentCount').textContent = n;
     document.getElementById('esError').style.display = 'none';
     // Each modal session gets a fresh warning budget: reopening a
@@ -2111,6 +2154,84 @@ function manageSectionStudents() {
     if (!ctx) return;
     closeEditSection();
     openSectionWorkspace(ctx);
+}
+
+function goToSection(path) {
+    window.location.assign('masterlist.php?view=explore&path=' + encodeURIComponent(path));
+}
+
+const createSectionModal = document.getElementById('createSectionModal');
+if (createSectionModal) {
+    const form = document.getElementById('createSectionForm');
+    const course = form.elements.course;
+    const major = form.elements.major;
+    const level = form.elements.year_level;
+    const period = form.elements.semester;
+    const error = document.getElementById('createSectionError');
+    const close = () => {
+        createSectionModal.classList.remove('active');
+        document.body.style.overflow = '';
+    };
+    const updatePeriods = () => {
+        const showTerms = SECTION_SHS_TERMS.includes(major.value);
+        for (const option of period.options) {
+            option.hidden = option.value.startsWith('T') !== showTerms;
+            option.disabled = option.hidden;
+        }
+        if (!period.value || period.selectedOptions[0].disabled) period.value = showTerms ? 'T1' : '1st';
+    };
+    const updateProgram = () => {
+        const strands = SECTION_SHS_PROGRAMS[course.value];
+        const years = strands ? [11, 12] : [1, 2, 3, 4];
+        major.replaceChildren(new Option('Select strand or cluster', ''));
+        (strands || []).forEach(strand => major.add(new Option(strand, strand)));
+        document.getElementById('newSectionMajorGroup').hidden = !strands;
+        major.required = !!strands;
+        level.replaceChildren(new Option('Select year level', ''));
+        years.forEach(year => level.add(new Option((strands ? 'Grade ' : 'Year ') + year, year)));
+        updatePeriods();
+    };
+    course.addEventListener('change', updateProgram);
+    major.addEventListener('change', updatePeriods);
+    document.getElementById('openCreateSection').addEventListener('click', () => {
+        form.reset();
+        error.hidden = true;
+        course.value = FOLDER_LOCATION[0] || '';
+        updateProgram();
+        const year = (FOLDER_LOCATION[1] || '').match(/^Year (\d+)$/);
+        if (year) level.value = year[1];
+        createSectionModal.classList.add('active');
+        document.body.style.overflow = 'hidden';
+        course.focus();
+    });
+    createSectionModal.querySelectorAll('[data-close-create-section]').forEach(button => button.addEventListener('click', close));
+    createSectionModal.addEventListener('click', e => { if (e.target === createSectionModal) close(); });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && createSectionModal.classList.contains('active')) close();
+    });
+    form.addEventListener('submit', async e => {
+        e.preventDefault();
+        const button = form.querySelector('[type="submit"]');
+        button.disabled = true;
+        error.hidden = true;
+        try {
+            const payload = Object.fromEntries(new FormData(form));
+            const response = await fetch('../api/masterlist.php', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...payload, action: 'create_section' })
+            });
+            const result = await response.json();
+            if (result.success) {
+                goToSection(result.path);
+                return;
+            }
+            error.textContent = result.message || 'Could not create the section.';
+        } catch (_) {
+            error.textContent = 'Network error. Please try again.';
+        }
+        error.hidden = false;
+        button.disabled = false;
+    });
 }
 
 async function saveEditSection() {
@@ -2160,7 +2281,8 @@ async function saveEditSection() {
         const d = await r.json();
         if (d.success) {
             showToast(d.message || 'Section updated.', 'success');
-            setTimeout(() => window.location.reload(), 600);
+            if (ctx.path) goToSection(d.path);
+            else setTimeout(() => window.location.reload(), 600);
         } else {
             errEl.textContent = d.message || 'Failed to update section.';
             errEl.style.display = 'block';
@@ -2178,9 +2300,11 @@ async function saveEditSection() {
 // (an existing one), so it has to work for a section that holds
 // nobody yet and for one that is already full.
 let wsContext = null;
+let wsSelection = new Set();
 
 function openSectionWorkspace(ctx) {
     wsContext = ctx;
+    wsSelection.clear();
     const semLabel = ctx.semester || '1st';
     document.getElementById('wsTitle').textContent =
         'Section ' + ctx.section + ' — ' + (ctx.course || 'No program') + ' · Year ' + (ctx.year_level || '?') + ' · ' + semLabel;
@@ -2205,6 +2329,16 @@ document.getElementById('sectionWorkspaceModal')?.addEventListener('click', func
 });
 document.getElementById('wsAssignSearch')?.addEventListener('input', renderAssignList);
 document.getElementById('wsIncludeOthers')?.addEventListener('change', renderAssignList);
+document.getElementById('wsAssignList')?.addEventListener('change', event => {
+    const checkbox = event.target;
+    if (!checkbox.matches('.ws-assign-cb')) return;
+    if (checkbox.checked) wsSelection.add(checkbox.value);
+    else wsSelection.delete(checkbox.value);
+});
+if (FOLDER_SECTION) {
+    document.getElementById('openEditFolderSection')?.addEventListener('click', () => openEditSection(FOLDER_SECTION));
+    document.getElementById('openAssignSection')?.addEventListener('click', () => openSectionWorkspace(FOLDER_SECTION));
+}
 
 function renderAssignList() {
     const q = (document.getElementById('wsAssignSearch').value || '').toLowerCase().trim();
@@ -2221,10 +2355,11 @@ function renderAssignList() {
     // Narrowed to this section's own program and year while the list is
     // untouched, because those are the only students who can hold this
     // code. Searching, or asking for everyone, lifts the narrowing.
-    if (!q && wsContext) {
+    if (wsContext && (wsContext.saved || !q)) {
         students = students.filter(function (s) {
             return (s.course || '') === (wsContext.course || '')
-                && String(s.year_level || '') === String(wsContext.year_level || '');
+                && String(s.year_level || '') === String(wsContext.year_level || '')
+                && (!wsContext.saved || !wsContext.major || s.major === wsContext.major);
         });
     }
     if (q) {
@@ -2251,8 +2386,8 @@ function renderAssignList() {
         const inTarget = (s.section || '') === (wsContext ? wsContext.section : '');
         html += '<tr style="border-bottom:1px solid #f1f5f9;">'
             + '<td style="padding:6px;"><input type="checkbox" class="ws-assign-cb" value="' + s.id
-            + '" style="width:15px;height:15px;accent-color:#2563eb;"></td>'
-            + '<td style="padding:6px;"><strong>' + escText(trim(s.last_name || '') + ', ' + trim(s.first_name || ''))
+            + '"' + (wsSelection.has(String(s.id)) ? ' checked' : '') + ' style="width:15px;height:15px;accent-color:#2563eb;"></td>'
+            + '<td style="padding:6px;"><strong>' + escText((s.last_name || '').trim() + ', ' + (s.first_name || '').trim())
             + '</strong><br><span style="color:#94a3b8;">' + escText(s.student_number || 'No student no.') + '</span></td>'
             + '<td style="padding:6px;">' + escText(s.course || '—') + '</td>'
             + '<td style="padding:6px;">' + escText(s.year_level || '—') + '</td>'
@@ -2268,7 +2403,7 @@ function renderAssignList() {
 
 async function assignSelectedToSection() {
     if (!wsContext) { showToast('No target section.', 'warning'); return; }
-    const ids = Array.from(document.querySelectorAll('.ws-assign-cb:checked')).map(function (cb) { return cb.value; });
+    const ids = Array.from(wsSelection);
     if (!ids.length) { showToast('Select at least one student.', 'warning'); return; }
 
     const section = wsContext.section;
@@ -2293,13 +2428,15 @@ async function assignSelectedToSection() {
                 course: wsContext.course,
                 year_level: wsContext.year_level,
                 semester: wsContext.semester,
-                school_year: wsContext.school_year || ''
+                school_year: wsContext.school_year || '',
+                saved_section: !!wsContext.saved
             })
         });
         const d = await r.json();
         if (!d.success) { showToast(d.message || 'Failed to assign.', 'error'); return; }
         showToast(d.message || 'Assigned.', 'success');
-        setTimeout(() => window.location.reload(), 600);
+        if (wsContext.path) goToSection(wsContext.path);
+        else setTimeout(() => window.location.reload(), 600);
     } catch (e) {
         showToast('Network error. Please try again.', 'error');
     } finally {
@@ -2307,20 +2444,48 @@ async function assignSelectedToSection() {
     }
 }
 
+// Folder layout preference.
+const folderGrid = document.getElementById('mlxFolders');
+const folderLayoutToggle = document.querySelector('.mlx-layout-toggle');
+if (folderGrid && folderLayoutToggle) {
+    const buttons = folderLayoutToggle.querySelectorAll('button');
+    const storageKey = 'bcp-masterlist-folder-layout';
+    const setFolderLayout = layout => {
+        folderGrid.dataset.layout = layout;
+        buttons.forEach(button => {
+            button.setAttribute('aria-pressed', String(button.dataset.folderLayout === layout));
+        });
+    };
+
+    try {
+        if (localStorage.getItem(storageKey) === 'list') setFolderLayout('list');
+    } catch (_) { /* The layout still works when storage is unavailable. */ }
+
+    buttons.forEach(button => button.addEventListener('click', () => {
+        const layout = button.dataset.folderLayout;
+        setFolderLayout(layout);
+        try {
+            localStorage.setItem(storageKey, layout);
+        } catch (_) { /* The selected layout still applies to this page. */ }
+    }));
+    folderLayoutToggle.hidden = false;
+}
+
 // ─── SEARCH (client-side) ────────────────────────────────────
-//
-// Both tables are searched by one box, so the selector names whichever
-// one this view rendered: the printable List's ledger (.masterlist-table)
-// or the folder roster (.mlx-table). Scoping it to .masterlist-table
-// alone - as it was - left the box on the Browse view doing nothing at
-// all, silently, which is worse than not offering it.
 const searchRows = document.querySelectorAll(
     '#masterlistContent .masterlist-table tbody tr, #masterlistContent .mlx-table tbody tr'
 );
+const searchTiles = document.querySelectorAll('.mlx-tile');
+const searchEmpty = document.getElementById('mlxSearchEmpty');
 const searchInput = document.getElementById('masterlistSearch');
 searchInput?.addEventListener('input', function () {
     const q = this.value.trim().toLowerCase();
     let visible = 0;
+    searchTiles.forEach(tile => {
+        const label = tile.querySelector('.mlx-tile-name').textContent;
+        tile.hidden = !label.toLowerCase().includes(q) && !tile.title.toLowerCase().includes(q);
+        if (!tile.hidden) visible++;
+    });
     searchRows.forEach(row => {
         // row.textContent reads the surname and given names with the markup
         // between them, so a search for "Cruz Juan" or "Cruz, Juan" would
@@ -2350,6 +2515,7 @@ searchInput?.addEventListener('input', function () {
     // does not show a count.
     const counter = document.getElementById('showingCount');
     if (counter) counter.textContent = visible;
+    if (searchEmpty) searchEmpty.hidden = visible > 0;
 });
 
 // ─── SORT (within the table) ─────────────────────────────────
@@ -2397,11 +2563,23 @@ function rowSortKey(row, key) {
 }
 
 // ─── EXPORT DROPDOWN ─────────────────────────────────────────
-document.getElementById('exportBtn').addEventListener('click', function (e) {
+const exportButton = document.getElementById('exportBtn');
+const exportMenu = document.getElementById('exportMenu');
+function setExportMenu(open) {
+    exportMenu.hidden = !open;
+    exportButton.setAttribute('aria-expanded', String(open));
+}
+exportButton.addEventListener('click', function (e) {
     e.stopPropagation();
-    document.getElementById('exportMenu').style.display = document.getElementById('exportMenu').style.display === 'block' ? 'none' : 'block';
+    setExportMenu(exportMenu.hidden);
 });
-document.addEventListener('click', function () { document.getElementById('exportMenu').style.display = 'none'; });
+document.addEventListener('click', () => setExportMenu(false));
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && !exportMenu.hidden) {
+        setExportMenu(false);
+        exportButton.focus();
+    }
+});
 
 // ─── BULK SELECT ─────────────────────────────────────────────
 document.getElementById('selectAllPage')?.addEventListener('change', function () {
@@ -2664,6 +2842,7 @@ function printRows(rows) {
     w.document.write('table { width:100%; border-collapse:collapse; margin-bottom:6px; }');
     w.document.write('th,td { padding:5px 7px; border:1px solid #999; text-align:left; font-size:10px; }');
     w.document.write('th { background:#eef2f7; color:#0f172a; font-weight:700; }');
+    w.document.write('.ml-dropped-row td { background:#fff1f2; }');
     w.document.write('p.scope { margin:4px 0 12px; font-size:9px; color:#475569; }');
     w.document.write('p.scope em { color:#64748b; }');
     w.document.write('.sig { display:flex; justify-content:space-between; margin-top:26px; padding-top:6px; }');
@@ -2746,7 +2925,7 @@ function printRows(rows) {
                 // By field, for the same reason the CSV does. t(2), t(3)...
                 // printed the wrong column as soon as one was inserted.
                 if (!row.querySelector('[data-field="student_number"]')) return;
-                w.document.write('<tr><td>' + (++seq) + '</td><td>' + cellText(row, 'student_number')
+                w.document.write((row.classList.contains('ml-dropped-row') ? '<tr class="ml-dropped-row">' : '<tr>') + '<td>' + (++seq) + '</td><td>' + cellText(row, 'student_number')
                     + '</td><td>' + cellText(row, 'name')
                     + '</td><td>' + cellText(row, 'gender')
                     + '</td><td>' + cellText(row, 'contact')
@@ -3061,7 +3240,9 @@ async function sendList() {
    spreadsheet you read top to bottom, this one is a drive you move
    through. So the chrome here is a path bar and a grid of tiles,
    not rows and carets. */
-.mlx-browser { padding:0; overflow:hidden; }
+body[data-page="masterlist"] .mlx-browser {
+    padding:0; overflow:hidden; border-color:#e4eaf1!important; box-shadow:0 3px 12px rgba(15,23,42,.045)!important;
+}
 
 .mlx-crumbs {
     display:flex; align-items:center; gap:6px; flex-wrap:wrap;
@@ -3077,35 +3258,68 @@ async function sendList() {
 .mlx-crumb-here { color:#0f172a; font-weight:700; background:#e2e8f0; cursor:default; }
 .mlx-crumb-here:hover { background:#e2e8f0; color:#0f172a; }
 
-.mlx-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap; padding:18px 20px 14px; }
-.mlx-title { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:700; color:#0f172a; }
-.mlx-title i { color:#2563eb; font-size:17px; }
-.mlx-sub { margin-top:5px; font-size:12.5px; color:#64748b; }
+.mlx-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:17px 20px 12px; }
+.mlx-title { margin:0; font-size:23px; line-height:1.2; font-weight:700; color:#172554; overflow-wrap:anywhere; }
+.mlx-sub { margin:4px 0 0; font-size:13px; color:#475569; }
 .mlx-actions { display:flex; gap:8px; flex-wrap:wrap; }
-
-/* The grid. auto-fill with a minmax floor rather than a fixed
-   column count, so the tiles reflow on a narrow screen instead of
-   squeezing every one of them. */
-.mlx-folders { display:grid; grid-template-columns:repeat(auto-fill, minmax(248px, 1fr)); gap:12px; padding:6px 20px 20px; }
-.mlx-tile {
-    display:flex; align-items:center; gap:12px; text-decoration:none;
-    padding:14px 15px; border:1px solid #e2e8f0; border-radius:12px;
-    background:#fff; transition:border-color .12s, background .12s, box-shadow .12s;
+.mlx-actions:empty { display:none; }
+.mlx-section-head { padding-block:19px 16px; }
+.mlx-heading { display:flex; align-items:center; gap:12px; min-width:0; }
+.mlx-section-icon, .mlx-section-empty-icon { display:grid; place-items:center; flex:none; color:#2355b0; background:#e6efff; }
+.mlx-section-icon { width:44px; height:44px; border-radius:12px; font-size:18px; }
+.mlx-section-meta { display:flex; align-items:center; flex-wrap:wrap; gap:5px 10px; margin-top:5px; color:#475569; font-size:13px; }
+.mlx-roster-count { padding:2px 7px; border-radius:6px; background:#edf2fa; color:#1e3a69; font-weight:700; font-variant-numeric:tabular-nums; }
+.mlx-section-empty {
+    display:grid; justify-items:center; gap:10px;
+    margin:0 20px 20px; padding:clamp(26px,4vw,48px) 16px;
+    border:1px dashed #cbd9ee; border-radius:14px; background:#f7faff; text-align:center;
 }
-.mlx-tile:hover { border-color:#93c5fd; background:#f8fbff; box-shadow:0 2px 8px rgba(30,64,175,.08); }
-/* The folder tile icon. Blue, not the usual amber folder: the folder TABLE
-   on the same page already draws its folder rows in #2563eb, and the two
-   views file the same tree, so a yellow folder in the browser next to a blue
-   folder in the table reads as two different things. Unassigned keeps the
-   amber - there it is a warning that the cohort is not placed yet, not a
-   folder colour. */
-.mlx-tile-icon { font-size:26px; color:#2563eb; flex:none; }
-.mlx-tile.is-unassigned .mlx-tile-icon { color:#d97706; }
-.mlx-tile-body { display:flex; flex-direction:column; gap:4px; min-width:0; flex:1; }
-.mlx-tile-name { font-size:14.5px; font-weight:700; color:#1e293b; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.mlx-tile-meta { font-size:12px; color:#64748b; }
-.mlx-tile-go { color:#cbd5e1; font-size:12px; flex:none; }
+.mlx-section-empty-icon { width:52px; height:52px; border-radius:15px; font-size:20px; }
+.mlx-section-empty h3 { margin:2px 0 0; color:#172554; font-size:17px; line-height:1.25; }
+.mlx-section-empty p { margin:0; color:#475569; font-size:13.5px; }
+.mlx-section-empty .btn, .mlx-clear-section-filters { margin-top:4px; }
+.mlx-clear-section-filters { color:#1d4ed8; font-size:13px; font-weight:700; }
+
+.mlx-folders { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr)); gap:12px; padding:0 20px 20px; }
+.mlx-tile {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:10px 14px; min-width:0; min-height:124px; box-sizing:border-box; text-decoration:none;
+    padding:14px 16px; border:1px solid #e4eaf1; border-radius:14px; background:#fff;
+    box-shadow:0 2px 5px rgba(15,23,42,.035);
+    transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease;
+}
+.mlx-tile[hidden] { display:none; }
+@media(hover:hover) {
+    .mlx-tile:hover { transform:translateY(-2px); border-color:#a6bad7; box-shadow:0 7px 16px rgba(15,23,42,.09); }
+}
+.mlx-tile:focus-visible, .mlx-crumb:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
+.mlx-tile-icon { grid-area:1 / 1; color:var(--course-color,#3461ad); font-size:34px; }
+.mlx-tile.is-unassigned .mlx-tile-icon { color:#92400e; }
+.mlx-tile-body { grid-area:2 / 1 / auto / -1; display:grid; gap:5px; min-width:0; }
+.mlx-tile-name { font-size:15px; font-weight:700; color:#172554; overflow-wrap:anywhere; }
+.mlx-tile-meta { font-size:13px; color:#475569; font-variant-numeric:tabular-nums; }
+.mlx-tile .mlf-tag { justify-self:start; margin-left:0; }
+.mlx-tile-go { grid-area:1 / 2; color:#64748b; font-size:11px; }
 .mlx-tile:hover .mlx-tile-go { color:#2563eb; }
+
+.mlx-folders[data-layout="list"] { grid-template-columns:minmax(0,1fr); gap:8px; }
+.mlx-folders[data-layout="list"] .mlx-tile { grid-template-columns:auto minmax(0,1fr) auto; min-height:58px; padding:10px 14px; }
+.mlx-folders[data-layout="list"] .mlx-tile-icon { font-size:23px; }
+.mlx-folders[data-layout="list"] .mlx-tile-body { grid-area:1 / 2; grid-template-columns:minmax(0,1fr) minmax(0,auto); align-items:center; gap:4px 12px; }
+.mlx-folders[data-layout="list"] .mlx-tile-meta { text-align:right; }
+.mlx-folders[data-layout="list"] .mlx-tile-go { grid-area:1 / 3; }
+.mlx-search-empty { padding:0 20px 20px; margin:0; color:#475569; font-size:13px; }
+
+@media(max-width:640px) {
+    .mlx-head, .mlx-browser .masterlist-toolbar, .mlx-folders { padding-inline:12px; }
+    .mlx-section-empty, .mlx-browser .mlx-roster-scroll { margin-inline:12px; }
+    .mlx-folders { grid-template-columns:repeat(auto-fill,minmax(min(100%,144px),1fr)); gap:8px; }
+    .mlx-tile { padding:12px; }
+}
+@media(prefers-reduced-motion:reduce) {
+    .mlx-tile { transition:none; }
+    .mlx-tile:hover { transform:none; }
+}
 
 .mlx-missing { padding:34px 20px; text-align:center; color:#64748b; }
 .mlx-missing i { font-size:30px; color:#cbd5e1; display:block; margin-bottom:12px; }
@@ -3143,6 +3357,7 @@ async function sendList() {
     overflow:auto;
     max-height:min(70vh, 780px);
 }
+.mlx-roster-scroll:focus-visible { outline:2px solid #2563eb; outline-offset:2px; }
 .mlx-table {
     width:100%;
     border-collapse:separate;
@@ -3187,48 +3402,37 @@ async function sendList() {
 /* Codes and numbers must never wrap: a section code broken across
    two lines, or "2024-2025" split, reads as two different values.
    tabular-nums keeps a column of digits vertically aligned. */
-.mlx-table td:nth-child(2),
-.mlx-table td:nth-child(7),
+.mlx-table td:nth-child(3),
 .mlx-table td:nth-child(8),
 .mlx-table td:nth-child(9),
 .mlx-table td:nth-child(10),
 .mlx-table td:nth-child(11),
-.mlx-table td:nth-child(13) {
+.mlx-table td:nth-child(12),
+.mlx-table td:nth-child(15) {
     white-space:nowrap;
     font-variant-numeric:tabular-nums;
 }
 /* The student number and the section code are monospaced, exactly
    as they are on the printed sheet: 11001 and 11011 are hard to tell
    apart in a proportional face. */
-.mlx-table td:nth-child(2),
-.mlx-table td:nth-child(8) {
+.mlx-table td:nth-child(3),
+.mlx-table td:nth-child(10) {
     font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
     color:#334155;
 }
 /* Surname and first name are the anchor of the row and carry the
    weight; the tokens around them stay quiet. */
-.mlx-table td:nth-child(3),
-.mlx-table td:nth-child(4) { font-weight:600; color:#0f172a; }
+.mlx-table td:nth-child(4),
+.mlx-table td:nth-child(5) { font-weight:600; color:#0f172a; }
 /* "Not recorded" is a real state and is shown as a muted dash, so
    it never reads as a value the registrar typed. */
 .mlx-na { color:#cbd5e1; }
-.mlx-empty {
-    text-align:center; color:#94a3b8;
-    padding:26px 14px !important;
-    font-size:13.5px;
-}
-/* An email is the one value long enough to need help. It truncates
-   from the START, because an address reads by its domain and
-   "…@school.edu" still identifies the account where
-   "roldanti…gmail.com" does not. direction:rtl is what puts the
-   ellipsis on the leading edge; text-align:left keeps the address
-   itself in normal reading order. */
+/* Keep long emails inside their column. */
 .mlx-table td:last-child {
     max-width:230px;
     overflow:hidden;
     text-overflow:ellipsis;
     white-space:nowrap;
-    direction:rtl;
     text-align:left;
     color:#334155;
 }
@@ -3236,7 +3440,8 @@ async function sendList() {
 @media print {
     /* The browser chrome is not on the printed sheet. The roster
        itself is: printing a section folder should print its roster. */
-    .mlx-crumbs, .mlx-actions, .mlx-head .btn { display:none !important; }
+    .mlx-crumbs, .mlx-actions, .mlx-head .btn, .mlx-section-empty .btn, .mlx-clear-section-filters { display:none !important; }
+    .mlx-student-action { display:none !important; }
     .mlx-roster-scroll { max-height:none; overflow:visible; border:none; margin:0; }
     .mlx-table thead th { position:static; }
     .mlx-table tbody tr { break-inside:avoid; }
@@ -3276,6 +3481,16 @@ body[data-page="masterlist"] .masterlist-table tbody tr:hover {
     color: #1e293b !important;
     background: #fff !important;
 }
+body[data-page="masterlist"] .masterlist-table tbody .ml-dropped-row td,
+.mlx-table tbody .ml-dropped-row td,
+.mlf-table tbody .ml-dropped-row td {
+    background:#fff1f2 !important;
+}
+body[data-page="masterlist"] .masterlist-table tbody .ml-dropped-row:hover td,
+.mlx-table tbody .ml-dropped-row:hover td,
+.mlf-table tbody .ml-dropped-row:hover td {
+    background:#ffe4e6 !important;
+}
 .masterlist-table tbody tr:last-child td:first-child {
     border-radius: 0 0 0 12px !important;
 }
@@ -3284,7 +3499,7 @@ body[data-page="masterlist"] .masterlist-table tbody tr:hover {
 }
 
 @media print {
-    .sidebar, .header-actions, .masterlist-actionbar, .form-row, .btn, .bulk-bar, #masterlistSearch, #selectAllPage, .modal-overlay { display: none !important; }
+    .sidebar, .header-actions, .masterlist-action-buttons, .masterlist-toolbar, .form-row, .btn, .bulk-bar, #masterlistSearch, #selectAllPage, .modal-overlay { display: none !important; }
     .masterlist-section-block { break-inside: avoid; page-break-inside: avoid; }
     .masterlist-table th[data-sort] i { display: none; }
     #masterlistContent { margin: 0; }

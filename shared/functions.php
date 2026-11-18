@@ -654,6 +654,13 @@ function nextSectionNumber(string $course, int $year, ?string $semester): int {
            AND section LIKE ? AND section REGEXP '^[0-9]{5,6}$'",
         [$course, $year, (string) $semester, $prefix . '%']
     );
+    require_once __DIR__ . '/schema.php';
+    if (db_table_exists('masterlist_sections')) {
+        $rows = array_merge($rows, $db->fetchAll(
+            'SELECT section FROM masterlist_sections WHERE course = ? AND year_level = ? AND section LIKE ?',
+            [$course, $year, $prefix . '%']
+        ));
+    }
     $max = 0;
     foreach ($rows as $r) {
         $num = (int) substr(trim((string) $r['section']), strlen($prefix));
@@ -721,6 +728,7 @@ function getOfferedCourses(): array {
  * @return array{updated: int, skipped: int, sections: list<array{course: ?string, year_level: int, semester: ?string, section: string, count: int, max: int}>}
  */
 function autoAssignStudentSections(?int $maxPerSection = null): array {
+    require_once __DIR__ . '/masterlist_folders.php';
     $maxPerSection = $maxPerSection ?? (defined('MAX_STUDENTS_PER_SECTION') ? (int) MAX_STUDENTS_PER_SECTION : 50);
     if ($maxPerSection < 1) {
         $maxPerSection = 50;
@@ -734,7 +742,7 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
     // as skipped so the registrar can see why they were left out.
     $skippedRow = $db->fetchOne(
         "SELECT COUNT(*) AS cnt FROM students
-         WHERE course IS NOT NULL AND TRIM(course) != ''
+         WHERE " . MASTERLIST_ENROLLED_SQL . " AND course IS NOT NULL AND TRIM(course) != ''
            AND (year_level IS NULL OR TRIM(IFNULL(year_level, '')) = '')"
     );
     $skipped = (int) ($skippedRow['cnt'] ?? 0);
@@ -742,7 +750,7 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
     $students = $db->fetchAll(
         "SELECT id, course, major, year_level, semester, section, last_name, first_name
          FROM students
-         WHERE course IS NOT NULL AND TRIM(course) != ''
+         WHERE " . MASTERLIST_ENROLLED_SQL . " AND course IS NOT NULL AND TRIM(course) != ''
            AND year_level IS NOT NULL AND TRIM(IFNULL(year_level, '')) != ''
          ORDER BY TRIM(course) ASC, year_level ASC, last_name ASC, first_name ASC, id ASC"
     );
@@ -772,6 +780,7 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
 
     $updated = 0;
     $sections = [];
+    $unassignedStudent = 'id = ? AND ' . MASTERLIST_ENROLLED_SQL . ' AND NOT (' . MASTERLIST_HAS_SECTION_SQL . ')';
     $conn = $db->getConnection();
     $conn->beginTransaction();
 
@@ -795,6 +804,7 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
                    AND TRIM(IFNULL(semester, '')) = ?
                    AND (?='' OR TRIM(IFNULL(major,''))=?)
                    AND section REGEXP '^[0-9]{5,6}$'
+                   AND " . MASTERLIST_SECTION_ROSTER_SQL . "
                  GROUP BY TRIM(section)
                  ORDER BY section",
                 [$course, $year, (string) $semester, $bucket['major'], $bucket['major']]
@@ -812,10 +822,10 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
                 if ($slots <= 0) continue;
                 $toPlace = array_splice($unassigned, 0, $slots);
                 foreach ($toPlace as $sid) {
-                    $db->update('students', ['section' => $code], 'id = ?', [$sid]);
-                    $updated++;
+                    $placed = $db->update('students', ['section' => $code], $unassignedStudent, [$sid]);
+                    $updated += $placed;
+                    $existingCodes[$code] += $placed;
                 }
-                $existingCodes[$code] += count($toPlace);
             }
 
             // 2) Create new sections only for students still unassigned
@@ -827,17 +837,19 @@ function autoAssignStudentSections(?int $maxPerSection = null): array {
                 }
                 $code = sectionCodeFromParts($year, $semester, $nextNumber);
                 $toPlace = array_splice($unassigned, 0, $maxPerSection);
+                $placed = 0;
                 foreach ($toPlace as $sid) {
-                    $db->update('students', ['section' => $code], 'id = ?', [$sid]);
-                    $updated++;
+                    $placed += $db->update('students', ['section' => $code], $unassignedStudent, [$sid]);
                 }
-                $existingCodes[$code] = count($toPlace);
+                if ($placed === 0) continue;
+                $updated += $placed;
+                $existingCodes[$code] = $placed;
                 $sections[] = [
                     'course' => $course,
                     'year_level' => $year,
                     'semester' => $semester,
                     'section' => $code,
-                    'count' => count($toPlace),
+                    'count' => $placed,
                     'max' => $maxPerSection,
                 ];
             }
@@ -1120,6 +1132,62 @@ function courseAcronym($course) {
     }
     return $out !== '' ? $out : strtoupper(substr($course, 0, 3));
 }
+/**
+ * Give each catalog program a fixed accent and derive one for legacy courses.
+ *
+ * @param string $course The course name (e.g. "BSIT", "Bachelor of Science in Information Technology")
+ * @return string HEX color without the # prefix (e.g. "3b82f6")
+ */
+function courseColor($course) {
+    $palette = [
+        'BLIS'     => '2563ab',
+        'BSAIS'    => 'a21a80',
+        'BSBA'     => '087863',
+        'BSCPE'    => '7436b3',
+        'BSCRIM'   => 'b4232d',
+        'BEED'     => '9d6208',
+        'BSE'      => '586c23',
+        'BSENTREP' => '006c9d',
+        'BSHM'     => 'af325d',
+        'BSIT'     => '4338a4',
+        'BSOA'     => '855135',
+        'BPED'     => '3a7729',
+        'BSP'      => '147789',
+        'BSED'     => '6351ad',
+        'BTLED'    => '757018',
+        'BSTM'     => 'b94822',
+        'SHSBUL'   => '1b605c',
+        'SHSQC'    => '763c68',
+    ];
+
+    $course = strtoupper(trim((string) $course));
+    if ($course === '') {
+        return '6b7280';
+    }
+
+    preg_match('/\(([A-Z0-9]+)\)$/', $course, $matches);
+    $code = $matches[1] ?? $course;
+    return $palette[$code] ?? sprintf('%06x', 0x202020 | (fnv1a32($course) & 0x5f5f5f));
+}
+
+/**
+ * FNV-1a 32-bit hash function.
+ *
+ * @param string $data The data to hash
+ * @return int The 32-bit hash value
+ */
+function fnv1a32($data) {
+    $hash = 0x811c9dc5;
+    $len = strlen($data);
+    for ($i = 0; $i < $len; $i++) {
+        $hash ^= ord($data[$i]);
+        $hash = ($hash * 0x01000193) & 0xffffffff;
+    }
+    return $hash;
+}
+
+/**
+ * The program name as it should be PRINTED in a list of programs.
 
 /**
  * The program name as it should be PRINTED in a list of programs.

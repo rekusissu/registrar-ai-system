@@ -30,7 +30,7 @@ final class ProgramDataScope {
         return ['codes'=>$codes,'course'=>$values!==''?'course IN ('.$values.')':'1=0','values'=>$values];
     }
     private static function predicate(string $table,array $ctx): ?string {
-        if(in_array($table,['students','enrollments'],true))return $ctx['course'];
+        if(in_array($table,['students','enrollments','masterlist_sections'],true))return $ctx['course'];
         $ids='SELECT _ps.id FROM students _ps WHERE '.($ctx['values']!==''?'_ps.course IN ('.$ctx['values'].')':'1=0');
         if(in_array($table,self::DIRECT,true)){
             $p='student_id IN ('.$ids.')';
@@ -90,11 +90,11 @@ final class ProgramDataScope {
         return $sql;
     }
     private static function validateValues(PDO $pdo,string $table,array $values,array $ctx,bool $insert=true): void {
-        if(in_array($table,['students','enrollments'],true)&&array_key_exists('course',$values)&&!in_array(self::programCode((string)$values['course']),$ctx['codes'],true))self::deny();
+        if(in_array($table,['students','enrollments','masterlist_sections'],true)&&array_key_exists('course',$values)&&!in_array(self::programCode((string)$values['course']),$ctx['codes'],true))self::deny();
         $parents=['student_id'=>'students','academic_history_id'=>'academic_history','rfid_card_id'=>'rfid_cards'];
         if(!in_array($table,['document_requests','mock_payment_transactions'],true))$parents['request_id']='document_requests';
         foreach($parents as $field=>$parent){if(!isset($values[$field]))continue;$p=self::predicate($parent,$ctx);$q=$pdo->prepare('SELECT id FROM `'.$parent.'` WHERE id=? AND ('.$p.')');$q->execute([(int)$values[$field]]);if(!$q->fetchColumn())self::deny();}
-        if($insert&&$table==='students'&&!isset($values['course']))self::deny();
+        if($insert&&in_array($table,['students','masterlist_sections'],true)&&!isset($values['course']))self::deny();
     }
     private static function deny(): void {http_response_code(403);throw new ProgramScopeDenied('This record is outside your assigned programs.');}
     private static function requireWriteRole(string $table): void {if($table==='audit_logs')return;if(($_SESSION['role']??'')==='department_head'||(($_SESSION['role']??'')==='acad_officer'&&$table!=='academic_validations'))self::deny();}

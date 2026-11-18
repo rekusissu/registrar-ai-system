@@ -64,15 +64,15 @@ $action = (string) ($_GET['action'] ?? 'tree');
  *
  * @return array<int, array<string,mixed>>
  */
-function mlf_load_students(array $filters): array
+function mlf_load_students(array $filters, bool $sectionRosterOnly = false): array
 {
     $db = Database::getInstance();
 
     $sql = "SELECT id, student_number, first_name, middle_name, last_name,
-                   name_suffix, course, year_level, section, school_year,
+                   name_suffix, course, year_level, " . MASTERLIST_FOLDER_SECTION_SQL . " AS section, school_year,
                    semester, gender, status, contact_number, email
             FROM students";
-    $where  = [];
+    $where  = [$sectionRosterOnly ? MASTERLIST_SECTION_ROSTER_SQL : MASTERLIST_VISIBLE_SQL];
     $params = [];
 
     if (($filters['program'] ?? '') !== '') {
@@ -95,13 +95,11 @@ function mlf_load_students(array $filters): array
         $params[] = $filters['semester'];
     }
     if (($filters['section'] ?? '') !== '') {
-        $where[]  = 'TRIM(section) = ?';
+        $where[]  = MASTERLIST_SECTION_ROSTER_SQL . ' AND TRIM(section) = ?';
         $params[] = $filters['section'];
     }
 
-    if ($where) {
-        $sql .= ' WHERE ' . implode(' AND ', $where);
-    }
+    $sql .= ' WHERE ' . implode(' AND ', $where);
 
     // Same ordering as the Masterlist page: program, then year,
     // then section. The tree re-sorts within a section by name
@@ -124,7 +122,7 @@ function mlf_request_filters(): array
     ];
 }try {
     $filters  = mlf_request_filters();
-    $students = mlf_load_students($filters);
+    $students = mlf_load_students($filters, $action === 'export');
     $tree     = mlf_build_tree($students);
 
     // The same catalogue seeding the Masterlist page applies, so a path

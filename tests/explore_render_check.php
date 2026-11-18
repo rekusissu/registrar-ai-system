@@ -90,7 +90,7 @@ function markup(string $html): string
 $sample = $db->fetchOne(
     "SELECT TRIM(course) AS c, year_level AS y, TRIM(section) AS s
      FROM students
-     WHERE TRIM(course) <> '' AND TRIM(section) <> '' AND year_level IS NOT NULL
+     WHERE TRIM(course) <> '' AND " . MASTERLIST_SECTION_ROSTER_SQL . " AND year_level IS NOT NULL
      ORDER BY id LIMIT 1"
 );
 if (!$sample) {
@@ -315,7 +315,7 @@ check('the section\'s own students are the rows shown',
 // the only thing rewritten here - and the thing that could go wrong is
 // that "rewritten" quietly starts rewriting the wrong column.
 echo "\nthe roster's Program column\n";
-preg_match('#<div class="mlx-roster-scroll">.*?</table>#s', $inSec, $rm);
+preg_match('#<div class="mlx-roster-scroll"[^>]*>.*?</table>#s', $inSec, $rm);
 $roster = $rm[0] ?? '';
 preg_match_all('#<tr>\s*<td class="mlx-x-no">(.*?)</tr>#s', $roster, $rows);
 preg_match_all('#<th[^>]*>(.*?)</th>#s', $roster, $heads);

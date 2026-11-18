@@ -1460,6 +1460,18 @@ const searchClear = document.getElementById('searchClear');
 const tableBody = document.getElementById('studentTableBody');
 const showingCount = document.getElementById('showingCount');
 const totalCount = document.getElementById('totalCount');
+const masterlistParams = new URLSearchParams(window.location.search);
+const masterlistAction = masterlistParams.get('masterlist_action');
+const masterlistPath = masterlistParams.get('masterlist_path') || '';
+function returnToMasterlist() {
+    if (masterlistAction !== 'edit') return false;
+    const target = new URL('masterlist.php', window.location.href);
+    if (masterlistPath) {
+        target.searchParams.set('path', masterlistPath);
+    }
+    window.location.assign(target);
+    return true;
+}
 let allStudents = [];
 
 // id → name map of advisers, injected from PHP
@@ -1850,7 +1862,10 @@ function printTable() {
 // ─── EDIT MODAL (full fields) ───────────────────────────────
 function editStudent(id) {
     fetch('../api/students.php?id=' + id).then(r => r.json()).then(d => {
-        if (!d.success || !d.data) return;
+        if (!d.success || !d.data) {
+            showToast(d.message || 'Student record is unavailable.', 'warning');
+            return;
+        }
         const s = d.data;
         document.getElementById('editId').value = s.id;
         document.getElementById('editStudentNumber').value = s.student_number;
@@ -1891,7 +1906,13 @@ function editStudent(id) {
         document.body.style.overflow = 'hidden';
     }).catch(() => showToast('Failed to load.', 'error'));
 }
-function closeEditModal() { document.getElementById('editModal').classList.remove('active'); document.body.style.overflow = ''; }
+function closeEditModal() {
+    const modal = document.getElementById('editModal');
+    const wasOpen = modal.classList.contains('active');
+    modal.classList.remove('active');
+    document.body.style.overflow = '';
+    return wasOpen && masterlistAction === 'edit' && returnToMasterlist();
+}
 document.getElementById('editModal').addEventListener('click', function(e) { if (e.target === this) closeEditModal(); });
 
 document.getElementById('editForm').addEventListener('submit', async function(e) {
@@ -1939,7 +1960,10 @@ document.getElementById('editForm').addEventListener('submit', async function(e)
             })
         });
         const d = await res.json();
-        if (d.success) { showToast('Student record updated.', 'success'); setTimeout(() => window.location.reload(), 800); }
+        if (d.success) {
+            showToast('Student record updated.', 'success');
+            if (!returnToMasterlist()) setTimeout(() => window.location.reload(), 800);
+        }
         else { showToast(d.message || 'Failed to update.', 'error'); btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Save Changes'; }
     } catch(e) { showToast('Network error.', 'error'); btn.disabled = false; btn.innerHTML = '<i class="fas fa-save"></i> Save Changes'; }
 });
@@ -2143,7 +2167,10 @@ function openAddModal() {
     refreshMajorOptions('add');
     updateAddLedger();
 }
-function closeAddModal() { document.getElementById('addModal').classList.remove('active'); document.body.style.overflow = ''; }
+function closeAddModal() {
+    document.getElementById('addModal').classList.remove('active');
+    document.body.style.overflow = '';
+}
 document.getElementById('addModal').addEventListener('click', function(e) { if (e.target === this) closeAddModal(); });
 
 function ph11(v) {
@@ -2885,6 +2912,11 @@ function viewDuplicate(id) {
 
 // ─── INIT ────────────────────────────────────────────────────
 performSearch();
+document.addEventListener('DOMContentLoaded', () => {
+    if (masterlistAction !== 'edit') return;
+    const id = masterlistParams.get('student_id') || '';
+    if (/^[1-9][0-9]*$/.test(id)) editStudent(id);
+});
 (function() {
     const params = new URLSearchParams(window.location.search);
     const success = params.get('success');
