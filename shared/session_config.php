@@ -20,11 +20,14 @@ $idleLogout  = $idleTimeout > 0;
 // re-apply the flags on every request after the session starts.
 if (session_status() === PHP_SESSION_NONE) {
     ini_set('session.use_strict_mode', '1');
-    // Keep PHP's session GC from collecting the file before the idle    // timeout fires; long lifetime when idle logout is disabled.
+    // Keep PHP's session GC from collecting the file before the idle
+    // timeout fires; long lifetime when idle logout is disabled.
     ini_set('session.gc_maxlifetime', (string) ($idleLogout ? $idleTimeout : 30 * 86400));
 }
 
-// Always re-apply cookie flags on every request after session starts,// so existing sessions also get HttpOnly/Secure/SameSite protection// regardless of php.ini defaults.
+// Always re-apply cookie flags on every request after session starts,
+// so existing sessions also get HttpOnly/Secure/SameSite protection
+// regardless of php.ini defaults.
 ini_set('session.cookie_httponly', '1');
 ini_set('session.cookie_samesite', 'Lax');
 $isHttps = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
@@ -36,10 +39,19 @@ if ($isHttps) {
 
 // -- Start the session -------------------------------------------------
 //
-// The cookie flags MUST be set before session_start(), or PHP falls back// to php.ini defaults and the session cookie silently loses protection.//
-// They used to live only in shared/security_headers.php, which required// every entry point to include that file BEFORE this one. 32 of the// api/*.php endpoints did not, so on a direct request their cookie was// issued with whatever php.ini happened to say - commonly without HttpOnly// and without SameSite.
+// The cookie flags MUST be set before session_start(), or PHP falls back
+// to php.ini defaults and the session cookie silently loses protection.
 //
-// Setting them here fixes all of them at once and makes the ordering// impossible to get wrong. security_headers.php still sends the response// headers (CSP, X-Frame-Options, HSTS); this only owns the cookie, so// there is no conflict when a page includes both.
+// They used to live only in shared/security_headers.php, which required
+// every entry point to include that file BEFORE this one. 32 of the
+// api/*.php endpoints did not, so on a direct request their cookie was
+// issued with whatever php.ini happened to say - commonly without HttpOnly
+// and without SameSite.
+//
+// Setting them here fixes all of them at once and makes the ordering
+// impossible to get wrong. security_headers.php still sends the response
+// headers (CSP, X-Frame-Options, HSTS); this only owns the cookie, so
+// there is no conflict when a page includes both.
 if (session_status() === PHP_SESSION_NONE) {
     session_name('BCP_REGISTRAR_SESSION');
     session_start();
@@ -66,7 +78,7 @@ if (!empty($_SESSION['user_id'])) {
         header('Location: ' . app_url('login.php?timeout=1'));
         exit;
     }
-    $_SESSION['last_activity'] = time();
+    if (!defined('SESSION_BACKGROUND_POLL')) $_SESSION['last_activity'] = time();
 }
 
 // â”€â”€â”€ Password-change invalidation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

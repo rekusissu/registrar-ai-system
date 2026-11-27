@@ -1,0 +1,45 @@
+/* Summary strip shared by Students and Users. */
+.stu-strip{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
+    margin:0 0 16px;background:#fff;border:1px solid #dbeafe;border-radius:16px;
+    box-shadow:0 6px 22px rgba(15,23,42,.04);overflow:hidden;
+}
+.stu-metric{
+    position:relative;padding:16px 20px 15px;border-right:1px solid #e2e8f0;
+}
+.stu-metric:last-child{border-right:0}
+.stu-metric::after{
+    content:"";position:absolute;left:20px;right:20px;bottom:0;height:3px;background:#dbeafe;
+}
+.stu-metric.tone-blue::after{background:#1d4ed8}
+.stu-metric.tone-green::after{background:#16a34a}
+.stu-metric.tone-amber::after{background:#d97706}
+.stu-metric.tone-violet::after{background:#7c3aed}
+.stu-metric .stu-metric-label{
+    font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
+    color:#64748b;line-height:1.3;margin:0 0 5px;
+}
+.stu-metric .stu-metric-value{
+    font-size:27px;font-weight:800;line-height:1.1;color:#0f172a;
+    font-variant-numeric:tabular-nums;
+}
+.stu-metric .stu-metric-foot{
+    display:flex;align-items:center;gap:6px;margin-top:9px;padding-top:8px;
+    border-top:1px solid #f1f5f9;font-size:11px;color:#64748b;line-height:1.4;
+}
+
+@media (max-width: 992px) {
+    .stu-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stu-strip .stu-metric:nth-child(2n) { border-right: 0; }
+    .stu-strip .stu-metric:nth-child(-n+2) { border-bottom: 1px solid #e2e8f0; }
+}
+@media (max-width: 768px) {
+    .stu-strip .stu-metric { padding: 14px 16px 13px; }
+    .stu-strip .stu-metric::after { left: 16px; right: 16px; }
+    .stu-strip .stu-metric .stu-metric-value { font-size: 23px; }
+}
+@media (max-width: 480px) {
+    .stu-strip { grid-template-columns: 1fr; }
+    .stu-strip .stu-metric:nth-child(n) { border-right: 0; border-bottom: 1px solid #e2e8f0; }
+    .stu-strip .stu-metric:last-child { border-bottom: 0; }
+}

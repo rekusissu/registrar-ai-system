@@ -330,9 +330,15 @@ $ACTIVE_NAV = 'tracker';
 $extra_css = ['status-tracker.css', 'status-workflow.css', 'status-desk-v2.css'];
 include '../includes/header.php';
 include '../includes/sidebar.php';
+$header_title       = 'Status Tracker';
+$header_subtitle    = 'STUDENT STANDING';
+$header_description = 'One place to review student records and record approved status changes.';
+$header_icon        = 'fa-user-check';
+$header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"><i class="fas fa-arrows-rotate"></i> Scan records</button>';
+
 ?>
 <main class="dashboard-main status-desk-v2">
-<header class="st-head"><div><div class="st-kicker"><i class="fas fa-user-check"></i> STUDENT STANDING</div><h1>Status Tracker</h1><p>One place to review student records and record approved status changes.</p></div><button type="button" class="sv-primary" id="btnAIMissed"><i class="fas fa-arrows-rotate"></i> Scan records</button></header>
+<?php include '../includes/page-header.php'; ?>
 <div class="sv-summary"><div><span class="sv-metric-icon blue"><i class="fas fa-users"></i></span><div><small>Students on record</small><strong><?= number_format($totalStudents) ?></strong></div></div><div><span class="sv-metric-icon amber"><i class="fas fa-flag"></i></span><div><small>Need review</small><strong><?= $queueHigh ?></strong></div></div><div><span class="sv-metric-icon green"><i class="fas fa-clock-rotate-left"></i></span><div><small>Changes this month</small><strong><?= $changesThisMonth ?></strong></div></div><div class="sv-summary-note"><i class="fas fa-shield-halved"></i><p>Every change has a reason and a recorded author.</p></div></div>
 <?php if ($queueRows || !empty($queue['errors'])): ?><details class="sv-attention"><summary><span><i class="fas fa-circle-exclamation"></i> <?= $queueHigh ?> students to review</span><span>Open review queue <i class="fas fa-chevron-down"></i></span></summary><div class="sv-attention-list"><?php foreach ($queueRows as $q): ?><button type="button" onclick='openStudentModal(<?= (int)$q['student_id'] ?>,<?= htmlspecialchars(json_encode($q['student_name']),ENT_QUOTES) ?>,<?= htmlspecialchars(json_encode($q['student_number']),ENT_QUOTES) ?>)'><strong><?= htmlspecialchars($q['student_name']) ?></strong><span><?= htmlspecialchars(implode(' · ',array_column($q['issues'],'title'))) ?></span><i class="fas fa-arrow-right"></i></button><?php endforeach; ?><?php if(!empty($queue['errors'])): ?><p>Some source records could not be read. Review results may be incomplete.</p><?php endif; ?></div></details><?php endif; ?>
 <section class="sv-roster"><div class="sv-roster-heading"><div><h2>Student directory</h2><p>Select a student to review their standing and history.</p></div><span><?= number_format($matchedTotal) ?> <?= $matchedTotal === 1 ? 'student' : 'students' ?></span></div>

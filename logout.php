@@ -7,6 +7,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 
+$actor = (int) ($_SESSION['user_id'] ?? 0);
+
 // Clear all session variables
 $_SESSION = array();
 
@@ -29,5 +31,13 @@ if (ini_get("session.use_cookies")) {
 
 // Redirect to login
 header('Location: login.php');
+if ($actor > 0) {
+    try {
+        require_once __DIR__ . '/shared/functions.php';
+        logActivity($actor, 'logout');
+    } catch (Throwable $e) {
+        error_log('[audit-logout] ' . get_class($e));
+    }
+}
 exit;
 ?>

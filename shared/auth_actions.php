@@ -67,11 +67,13 @@ if ($action === 'login') {
         if (!$user) {
             password_verify($password, '$2y$10$usesomesillystringfore.HXwmS7cBGaWku1NvXWCFRzcYAa');
             loginThrottleRecord($credential, $clientIp, false);
+            logActivity(null, 'login_failed', 'Unknown account', 'users', null);
             sendResponse(false, 'Invalid ID / username or password.');
         }
 
         if (!$user['is_active']) {
             loginThrottleRecord($credential, $clientIp, false);
+            logActivity(null, 'login_failed', 'Account disabled', 'users', (int) $user['id']);
             sendResponse(false, 'Invalid ID / username or password.');
         }
 
@@ -80,6 +82,7 @@ if ($action === 'login') {
             // exist before, so lockout was entirely inert.
             handleFailedAttempt($db, (int) $user['id']);
             loginThrottleRecord($credential, $clientIp, false);
+            logActivity(null, 'login_failed', 'Incorrect password', 'users', (int) $user['id']);
             sendResponse(false, 'Invalid ID / username or password.');
         }
 
@@ -88,6 +91,7 @@ if ($action === 'login') {
         if ($lockedFor > 0) {
             $mins = max(1, (int) ceil($lockedFor / 60));
             loginThrottleRecord($credential, $clientIp, false);
+            logActivity(null, 'login_failed', 'Account locked', 'users', (int) $user['id']);
             sendResponse(false, "Account temporarily locked. Try again in {$mins} minute(s).");
         }
 
@@ -413,6 +417,7 @@ if ($action === 'reset_password') {
 
 // ─── LOGOUT ACTION ──────────────────────────────────────────────
 if ($action === 'logout') {
+    if (!empty($_SESSION['user_id'])) logActivity((int) $_SESSION['user_id'], 'logout');
     session_unset();
     session_destroy();
     sendResponse(true, 'Logged out successfully');

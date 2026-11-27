@@ -26,22 +26,28 @@ if ($USER_ROLE === 'student') {
 <!-- Sidebar Overlay -->
 <div class="sidebar-overlay" id="sidebarOverlay"></div>
 
+<link rel="stylesheet" href="<?= $APP_ROOT ?>css/sidebar-reference.css?v=20261122-contrast2">
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
         <div class="sidebar-logo">
             <a href="<?= $APP_ROOT ?>dashboard.php" title="Go to Dashboard" class="sidebar-logo-link">
-                <img src="<?= $APP_ROOT ?>assets/images/BCP_LOGO.png" alt="BCP Logo" class="sidebar-logo-img"/>
+                <img src="<?= $APP_ROOT ?>assets/images/BCP_LOGO.png" alt="BCP Logo" class="sidebar-logo-img"/><span class="sidebar-heading"><strong>Registrar AI System</strong><small>Student Records &amp; Registry</small></span>
             </a>
-            <button type="button" class="sidebar-notif" id="bellBtn" title="Notifications" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notifModal">
-                <i class="fa-solid fa-bell"></i>
-                <span class="sidebar-notif-badge" id="bellBadge" aria-hidden="true" style="display:none">0</span>
-            </button>
+
         </div>
         <button class="sidebar-collapse-btn" id="sidebarCollapse" title="Collapse Sidebar">
             <i class="fa-solid fa-angles-left"></i>
         </button>
     </div>
 
+    <div class="sidebar-account">
+        <span class="sidebar-avatar" aria-hidden="true"><i class="fa-solid fa-user"></i></span>
+        <div class="sidebar-account-copy"><strong><?= htmlspecialchars($_SESSION['full_name'] ?? ucwords(str_replace('_', ' ', $USER_ROLE)), ENT_QUOTES, 'UTF-8') ?></strong><small><i aria-hidden="true"></i> Online</small></div>
+            <button type="button" class="sidebar-notif" id="bellBtn" title="Notifications" aria-label="Notifications" aria-haspopup="dialog" aria-expanded="false" aria-controls="notifModal">
+                <i class="fa-solid fa-bell"></i>
+                <span class="sidebar-notif-badge" id="bellBadge" aria-hidden="true" style="display:none">0</span>
+            </button>
+    </div>
     <div class="sidebar-nav">
 
     <?php if ($USER_ROLE === 'student'): ?>
@@ -245,10 +251,10 @@ if ($USER_ROLE === 'student') {
         <?php endif; ?>
 
         <?php if (in_array($USER_ROLE, ['super_admin','registrar_admin'], true)): ?>
-        <a href="<?= $APP_ROOT ?>registrar/program-assignments.php" class="sidebar-item"><i class="fa-solid fa-user-check"></i><span class="sidebar-text">Program Assignments</span></a>
+        <a href="<?= $APP_ROOT ?>registrar/program-assignments.php" class="sidebar-item <?= $ACTIVE_NAV === 'program-assignments' ? 'active' : '' ?>" <?= $ACTIVE_NAV === 'program-assignments' ? 'aria-current="page"' : '' ?>><i class="fa-solid fa-user-check"></i><span class="sidebar-text">Program Assignments</span></a>
         <?php if ($USER_ROLE === 'registrar_admin'): ?>
         <a href="<?= $APP_ROOT ?>registrar/audit-logs.php" class="sidebar-item"><i class="fa-solid fa-file-shield"></i><span class="sidebar-text">Registrar Activity</span></a>
-        <a href="<?= $APP_ROOT ?>registrar/users.php" class="sidebar-item"><i class="fa-solid fa-user-gear"></i><span class="sidebar-text">Staff Accounts</span></a>
+        <a href="<?= $APP_ROOT ?>registrar/users.php" class="sidebar-item <?= $ACTIVE_NAV === 'users' ? 'active' : '' ?>"><i class="fa-solid fa-user-gear"></i><span class="sidebar-text">Staff Accounts</span></a>
         <?php endif; ?>
         <?php endif; ?>
         <?php if ($isSuperAdmin): ?>
@@ -262,6 +268,10 @@ if ($USER_ROLE === 'student') {
         <a href="<?= $APP_ROOT ?>registrar/users.php" class="sidebar-item <?= $ACTIVE_NAV === 'users' ? 'active' : '' ?>">
             <i class="fa-solid fa-user-gear"></i>
             <span class="sidebar-text">Users</span>
+        </a>
+        <a href="<?= $APP_ROOT ?>registrar/camera-preview.php" class="sidebar-item <?= $ACTIVE_NAV === 'camera-preview' ? 'active' : '' ?>">
+            <i class="fa-solid fa-video"></i>
+            <span class="sidebar-text">Camera Preview</span>
         </a>
         <a href="<?= $APP_ROOT ?>registrar/smtp-status.php" class="sidebar-item <?= $ACTIVE_NAV === 'smtp' ? 'active' : '' ?>">
             <i class="fa-solid fa-envelope-circle-check"></i>

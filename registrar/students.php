@@ -54,22 +54,26 @@ foreach ($students as $s) {
     else { $unassignedStudents++; }
 }
 
-// Cohort ribbon: one proportional stacked bar instead of four
-// same-weight year cards. Percentages are of the total, so the
-// segments read as parts of a whole rather than four tallies.
+// Cohort shares use every visible student, including unassigned year levels.
 $ribbonSegments = [];
-foreach ([1, 2, 3, 4, 11, 12] as $yl) {
-    $ribbonSegments[] = [
-        'key'  => 'y' . $yl,
-        'year' => $yl,
-        'tone' => [1=>'y1',2=>'y2',3=>'y3',4=>'y4',11=>'y1',12=>'y2'][$yl],
-        'count' => $yearLevelCounts[$yl],
+foreach ($yearLevelCounts as $level => $count) {
+    $ribbonSegments[$level] = [
+        'key' => 'y' . $level,
+        'label' => ($level >= 11 ? 'Grade ' : 'Year ') . $level,
+        'count' => $count,
     ];
 }
 if ($unassignedStudents > 0) {
-    $ribbonSegments[] = ['key' => 'unassigned', 'year' => null, 'tone' => 'unassigned', 'count' => $unassignedStudents];
+    $ribbonSegments['unassigned'] = ['key' => 'unassigned', 'label' => 'Unassigned', 'count' => $unassignedStudents];
 }
-$ribbonBase = max(1, $totalStudents); // never divide by zero on an empty list
+$largestCohort = max(array_column($ribbonSegments, 'count'));
+$cohortPercent = static function (int $count) use ($totalStudents): string {
+    if ($count === 0 || $totalStudents === 0) return '0%';
+    if ($count === $totalStudents) return '100%';
+    $share = 100 * $count / $totalStudents;
+    if ($share < 1) return '<1%';
+    return round($share) >= 100 ? '>99%' : round($share) . '%';
+};
 
 $thisMonth = $db->fetchColumn("SELECT COUNT(*) FROM students s WHERE s.created_at >= DATE_FORMAT(CURDATE(), '%Y-%m-01') AND {$scope['sql']}",$scope['params']) ?: 0;
 $lastMonth = $db->fetchColumn("SELECT COUNT(*) FROM students s WHERE s.created_at >= DATE_SUB(DATE_FORMAT(CURDATE(), '%Y-%m-01'), INTERVAL 1 MONTH) AND s.created_at < DATE_FORMAT(CURDATE(), '%Y-%m-01') AND {$scope['sql']}",$scope['params']) ?: 0;
@@ -98,6 +102,10 @@ $ACTIVE_NAV = 'students';
 $body_page = 'students';   // scopes the registrar-blue layer below
 include '../includes/header.php';
 include '../includes/sidebar.php';
+$header_title       = 'Students';
+$header_subtitle    = 'STUDENT RECORDS';
+$header_description = 'Every enrolled record with year level, standing and record quality. Search, filter and update without leaving the page.';
+$header_icon        = 'fa-users';
 ?><style>
 /* ══════════════════════════════════════════════════════════════
    ENROL NEW STUDENT — redesigned record sheet
@@ -441,34 +449,6 @@ body[data-page="students"] .stu-action-buttons .export-menu{right:0;left:auto}
    At-risk / graduated / intake are rendered here for the first
    time — lines 22-34 already queried them but nothing displayed
    the result. */
-body[data-page="students"] .stu-strip{
-    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
-    margin:0 0 16px;background:#fff;border:1px solid #dbeafe;border-radius:16px;
-    box-shadow:0 6px 22px rgba(15,23,42,.04);overflow:hidden;
-}
-body[data-page="students"] .stu-metric{
-    position:relative;padding:16px 20px 15px;border-right:1px solid #e2e8f0;
-}
-body[data-page="students"] .stu-metric:last-child{border-right:0}
-body[data-page="students"] .stu-metric::after{
-    content:"";position:absolute;left:20px;right:20px;bottom:0;height:3px;background:#dbeafe;
-}
-body[data-page="students"] .stu-metric.tone-blue::after{background:#1d4ed8}
-body[data-page="students"] .stu-metric.tone-green::after{background:#16a34a}
-body[data-page="students"] .stu-metric.tone-amber::after{background:#d97706}
-body[data-page="students"] .stu-metric.tone-violet::after{background:#7c3aed}
-body[data-page="students"] .stu-metric .stu-metric-label{
-    font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
-    color:#64748b;line-height:1.3;margin:0 0 5px;
-}
-body[data-page="students"] .stu-metric .stu-metric-value{
-    font-size:27px;font-weight:800;line-height:1.1;color:#0f172a;
-    font-variant-numeric:tabular-nums;
-}
-body[data-page="students"] .stu-metric .stu-metric-foot{
-    display:flex;align-items:center;gap:6px;margin-top:9px;padding-top:8px;
-    border-top:1px solid #f1f5f9;font-size:11px;color:#64748b;line-height:1.4;
-}
 body[data-page="students"] .stu-trend{
     display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;
     font-size:10.5px;font-weight:700;line-height:1.5;white-space:nowrap;
@@ -485,88 +465,6 @@ body[data-page="students"] .stu-meter{
     height:4px;border-radius:999px;background:#eef2f7;overflow:hidden;
 }
 body[data-page="students"] .stu-meter > i{display:block;height:100%;border-radius:999px}
-
-/* ── Cohort ribbon ─────────────────────────────────────────
-   The one loud element on the page. Four categorical hues
-   rather than one sequential ramp: a registrar looks up
-   "the Year 3s" as a discrete thing, so distinct hues let a
-   segment be named by pointing at it. Order is carried by
-   position (Y1→Y4) plus the legend, not by lightness.
-   Counts sit on the segment only when it is wide enough to
-   hold them; otherwise the legend carries the number. */
-body[data-page="students"] .stu-ribbon{
-    background:#fff;border:1px solid #dbeafe;border-radius:16px;
-    box-shadow:0 6px 22px rgba(15,23,42,.04);margin:0 0 16px;overflow:hidden;
-}
-body[data-page="students"] .stu-ribbon-head{
-    display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;
-    padding:14px 20px 12px;border-bottom:1px solid #e2e8f0;background:#f8faff;
-}
-body[data-page="students"] .stu-ribbon-title{
-    display:flex;align-items:center;gap:9px;margin:0;font-size:14px;font-weight:800;
-    color:#0d1b2e;letter-spacing:-.3px;
-}
-body[data-page="students"] .stu-ribbon-title i{color:#2563eb;font-size:13px}
-body[data-page="students"] .stu-ribbon-note{font-size:11.5px;color:#64748b}
-body[data-page="students"] .stu-ribbon-bar{
-    display:flex;height:34px;margin:16px 20px 0;border-radius:9px;overflow:hidden;background:#f1f5f9;
-}
-body[data-page="students"] .stu-seg{position:relative;min-width:3px;transition:filter .2s}
-/* Adjacent segments sit within ~1.1:1 luminance of each other, so
-   hue alone leaves a soft, ambiguous edge. This inset ring is what
-   makes the boundaries read. Painted, not a border, so it never
-   shifts the segment widths that encode share. */
-body[data-page="students"] .stu-seg::after{
-    content:"";position:absolute;inset:0;pointer-events:none;
-    box-shadow:inset -2px 0 0 rgba(255,255,255,.92);
-}
-body[data-page="students"] .stu-seg:last-child::after{box-shadow:none}
-body[data-page="students"] .stu-seg:hover{filter:brightness(1.08)}
-/* Cool analogous set: cyan → blue → indigo → violet. Held to
-   the blue family on purpose, so the four are told apart by hue
-   (~50° of spread) rather than by lightness. Measured adjacent
-   luminance ratios are only ~1.1–1.2:1, so the 2px white rule
-   below is what actually guarantees the edges read. Every
-   colour clears 4.5:1 against white for the on-segment count.
-   Y1 uses sky-700, not sky-600 (#0284c7, only 4.10:1). */
-body[data-page="students"] .stu-seg.tone-y1{background:#0369a1}
-body[data-page="students"] .stu-seg.tone-y2{background:#2563eb}
-body[data-page="students"] .stu-seg.tone-y3{background:#4f46e5}
-body[data-page="students"] .stu-seg.tone-y4{background:#7c3aed}
-body[data-page="students"] .stu-seg.tone-unassigned{background:repeating-linear-gradient(135deg,#cbd5e1 0 5px,#e2e8f0 5px 10px)}
-body[data-page="students"] .stu-seg b{
-    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
-    font-size:11.5px;font-weight:800;color:#fff;font-variant-numeric:tabular-nums;
-    text-shadow:0 1px 2px rgba(15,23,42,.28);pointer-events:none;
-}
-/* Only the pale hatch needs dark ink; the four year hues all
-   carry white labels. */
-body[data-page="students"] .stu-seg.tone-unassigned b{color:#12336f;text-shadow:none}
-body[data-page="students"] .stu-ribbon-legend{
-    display:flex;flex-wrap:wrap;gap:0;margin:0;padding:0 20px;list-style:none;
-}
-body[data-page="students"] .stu-ribbon-legend li{flex:1 1 118px;min-width:0;padding:12px 14px 14px}
-body[data-page="students"] .stu-legend-key{
-    display:flex;align-items:center;gap:7px;margin-bottom:5px;
-    font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#64748b;
-}
-body[data-page="students"] .stu-legend-key i{width:9px;height:9px;flex:0 0 9px;border-radius:2px;display:inline-block}
-body[data-page="students"] .stu-legend-key i.tone-y1{background:#0369a1}
-body[data-page="students"] .stu-legend-key i.tone-y2{background:#2563eb}
-body[data-page="students"] .stu-legend-key i.tone-y3{background:#4f46e5}
-body[data-page="students"] .stu-legend-key i.tone-y4{background:#7c3aed}
-body[data-page="students"] .stu-legend-key i.tone-unassigned{background:#cbd5e1}
-body[data-page="students"] .stu-legend-val{
-    font-size:19px;font-weight:800;color:#0f172a;line-height:1.1;font-variant-numeric:tabular-nums;
-}
-body[data-page="students"] .stu-legend-pct{font-size:11.5px;color:#94a3b8;margin-left:5px;font-weight:600}
-body[data-page="students"] .stu-ribbon-empty{
-    display:flex;flex-direction:column;align-items:center;justify-content:center;
-    padding:30px 20px 32px;text-align:center;
-}
-body[data-page="students"] .stu-ribbon-empty i{font-size:24px;color:#cbd5e1;margin-bottom:9px}
-body[data-page="students"] .stu-ribbon-empty p{margin:0 0 4px;font-size:13.5px;font-weight:600;color:#64748b}
-body[data-page="students"] .stu-ribbon-empty span{font-size:11.5px;color:#94a3b8;line-height:1.5}
 
 /* Search + Table container */
 body[data-page="students"] .search-table-container{
@@ -794,9 +692,6 @@ select.form-control{cursor:pointer;appearance:auto;-webkit-appearance:auto;}
 /* Responsive */
 @media(max-width:992px){
  .dashboard-main{padding:20px}
- .stu-strip{grid-template-columns:repeat(2,1fr)!important}
- .stu-metric:nth-child(2){border-right:0}
- .stu-metric:nth-child(-n+2){border-bottom:1px solid #e2e8f0}
 }
 @media(max-width:900px){.search-bar .search-wrapper{flex:1 1 240px;min-width:200px}
 body[data-page="students"] .stu-action-group{flex:1 1 100%}}
@@ -804,11 +699,6 @@ body[data-page="students"] .stu-action-group{flex:1 1 100%}}
 .dashboard-main{margin-left:0;padding:16px;width:100%;max-width:100%}
 body[data-page="students"] .header{padding:21px 18px;border-radius:16px}
 body[data-page="students"] .header .title h1{font-size:25px}
-body[data-page="students"] .stu-metric{padding:14px 16px 13px}
-body[data-page="students"] .stu-metric .stu-metric-value{font-size:23px}
-body[data-page="students"] .stu-ribbon-bar{height:28px;margin:14px 16px 0}
-body[data-page="students"] .stu-ribbon-legend{padding:0 16px}
-body[data-page="students"] .stu-ribbon-legend li{flex:1 1 50%}
 .search-bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:10px}
 .search-bar .search-wrapper{flex:1 1 auto;min-width:0;max-width:100%;width:100%}
 .search-bar .search-actions{width:100%;height:auto;justify-content:flex-end;flex-wrap:wrap}
@@ -820,10 +710,6 @@ body[data-page="students"] .stu-ribbon-legend li{flex:1 1 50%}
 }
 @media(max-width:480px){
 .dashboard-main{padding:12px}
-body[data-page="students"] .stu-strip{grid-template-columns:1fr!important}
-body[data-page="students"] .stu-metric{border-right:0;border-bottom:1px solid #e2e8f0}
-body[data-page="students"] .stu-metric:last-child{border-bottom:0}
-body[data-page="students"] .stu-ribbon-legend li{flex:1 1 45%;padding:9px 6px 10px}
 body[data-page="students"] .stu-legend-val{font-size:16px}
 .search-bar{padding:10px 14px;gap:8px}
 .search-bar .search-wrapper{height:38px}
@@ -837,16 +723,14 @@ body[data-page="students"] .stu-legend-val{font-size:16px}
 .quality-legend:hover .quality-legend-box{display:block;}
 .quality-legend-box::before{content:'';position:absolute;top:-5px;left:50%;transform:translateX(-50%);border:6px solid transparent;border-bottom-color:#0f172a;}
 </style>
+<link rel="stylesheet" href="../css/student-cohort.css?v=<?= filemtime(__DIR__ . '/../css/student-cohort.css') ?>">
+<link rel="stylesheet" href="../css/registrar-metric-strip.css?v=<?= filemtime(__DIR__ . '/../css/registrar-metric-strip.css') ?>">
 <link rel="stylesheet" href="../css/student-record-modals.css?v=<?= filemtime(__DIR__.'/../css/student-record-modals.css') ?>">
 <link rel="stylesheet" href="../css/student-data-quality.css?v=<?= filemtime(__DIR__.'/../css/student-data-quality.css') ?>">
+<link rel="stylesheet" href="../css/receive-student-reference.css?v=20261122">
+<link rel="stylesheet" href="../css/student-modal-light.css?v=20261123">
 <main class="dashboard-main">
-<header class="header">
-<div class="title">
-    <div class="stu-kicker"><i class="fas fa-user-graduate"></i> Student records</div>
-    <h1>Students</h1>
-    <p>Every enrolled record with year level, standing and record quality. Search, filter and update without leaving the page.</p>
-  </div>
-</header>
+<header class="header"><div class="title"><div class="stu-kicker"><i class="fas fa-user-graduate"></i> Student records</div><h1>Students</h1><p>Every enrolled record with year level, standing and record quality. Search, filter and update without leaving the page.</p></div></header>
 
 <!-- Action bar: intake creates records, tools operate on the student list -->
 <section class="stu-actionbar" aria-label="Student actions">
@@ -923,38 +807,61 @@ body[data-page="students"] .stu-legend-val{font-size:16px}
 </div>
 </div>
 
-<div class="stu-ribbon">
-<div class="stu-ribbon-head">
-<h2 class="stu-ribbon-title"><i class="fas fa-layer-group"></i> Cohort by year level</h2>
-<span class="stu-ribbon-note">Each segment is that year's share of all <?= $totalStudents ?> records</span>
-</div>
-<?php if ($totalStudents > 0): ?>
-<div class="stu-ribbon-bar" role="img" aria-label="<?= htmlspecialchars(implode(', ', array_map(fn($sg) => ($sg['year'] ? ($sg['year'] >= 11 ? 'Grade ' : 'Year ') . $sg['year'] : 'Unassigned') . ': ' . $sg['count'] . ' students', $ribbonSegments)), ENT_QUOTES) ?>">
-<?php foreach ($ribbonSegments as $sg):
-$pct = round($sg['count'] / $ribbonBase * 100, 2);
-$segLabel = $sg['year'] ? ($sg['year'] >= 11 ? 'Grade ' : 'Year ') . $sg['year'] : 'Unassigned year level';
-?>
-<div class="stu-seg tone-<?= $sg['tone'] ?>" style="width:<?= $pct ?>%" title="<?= htmlspecialchars($segLabel . ' — ' . $sg['count'] . ' students (' . round($pct) . '%)', ENT_QUOTES) ?>">
-<?php /* Label the segment only when it is wide enough to hold the number; the legend always carries it. */ if ($pct >= 7): ?><b><?= $sg['count'] ?></b><?php endif; ?>
-</div>
-<?php endforeach; ?>
-</div>
-<ul class="stu-ribbon-legend">
-<?php foreach ($ribbonSegments as $sg): ?>
-<li>
-<div class="stu-legend-key"><i class="tone-<?= $sg['tone'] ?>"></i><?= $sg['year'] ? ($sg['year'] >= 11 ? 'Grade ' : 'Year ') . $sg['year'] : 'Unassigned' ?></div>
-<div class="stu-legend-val"><?= $sg['count'] ?><span class="stu-legend-pct"><?= round($sg['count'] / $ribbonBase * 100) ?>%</span></div>
-</li>
-<?php endforeach; ?>
-</ul>
-<?php else: ?>
-<div class="stu-ribbon-empty">
-<i class="fas fa-user-graduate"></i>
-<p>No cohort to show yet</p>
-<span>Receive or add a student and the year-level split appears here.</span>
-</div>
-<?php endif; ?>
-</div>
+<section class="stu-cohort" aria-labelledby="stuCohortTitle">
+    <header class="stu-cohort-title">
+        <i class="fas fa-layer-group" aria-hidden="true"></i>
+        <div>
+            <h2 id="stuCohortTitle">Cohort by year level</h2>
+            <p><?= number_format($totalStudents) ?> <?= $totalStudents === 1 ? 'student' : 'students' ?></p>
+        </div>
+    </header>
+    <div class="stu-cohort-main">
+        <?php if ($totalStudents > 0): ?>
+        <div class="stu-cohort-chart" aria-hidden="true">
+            <?php foreach ($ribbonSegments as $segment): ?>
+                <?php if ($segment['count'] === 0) continue; ?>
+                <?php $segmentText = $segment['label'] . ' · ' . $cohortPercent($segment['count']); ?>
+                <div class="stu-cohort-segment stu-cohort-tone-<?= $segment['key'] ?>"
+                    style="--share:<?= $segment['count'] ?>" title="<?= e($segmentText . ' · ' . number_format($segment['count']) . ' ' . ($segment['count'] === 1 ? 'student' : 'students')) ?>">
+                    <div class="stu-cohort-segment-copy">
+                        <span><?= e($segmentText) ?></span>
+                        <b><?= number_format($segment['count']) ?></b>
+                    </div>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <div class="stu-cohort-groups">
+            <?php foreach (['College' => [1, 2, 3, 4], 'Senior High' => [11, 12]] as $group => $levels): ?>
+                <div class="stu-cohort-group">
+                    <h3><?= $group ?></h3>
+                    <ul style="--levels:<?= count($levels) ?>" aria-label="<?= $group ?>">
+                        <?php foreach ($levels as $level):
+                            $segment = $ribbonSegments[$level];
+                            $leading = $segment['count'] > 0 && $segment['count'] === $largestCohort;
+                        ?>
+                        <li class="stu-cohort-level stu-cohort-tone-<?= $segment['key'] ?><?= $leading ? ' is-leading' : '' ?>">
+                            <span class="stu-cohort-level-label"><?= e($segment['label']) ?></span>
+                            <span class="stu-cohort-value">
+                                <strong><?= number_format($segment['count']) ?></strong>
+                                <small><?= e($cohortPercent($segment['count'])) ?></small>
+                            </span>
+                        </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            <?php endforeach; ?>
+        </div>
+        <?php if ($unassignedStudents > 0): ?>
+            <p class="stu-cohort-note">Unassigned year level · <?= number_format($unassignedStudents) ?> (<?= e($cohortPercent($unassignedStudents)) ?>)</p>
+        <?php endif; ?>
+        <?php else: ?>
+        <div class="stu-cohort-empty">
+            <p><strong>No cohort to show yet</strong>Receive or add a student to see the year-level distribution.</p>
+        </div>
+        <?php endif; ?>
+    </div>
+</section>
+
 
 <!-- Search + Table -->
 <div class="search-table-container">

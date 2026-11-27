@@ -28,12 +28,12 @@
 # fetched directly by URL, so an application-level check protects
 # nothing if someone simply asks for the .json by name.
 <IfModule mod_authz_core.c>
-    <FilesMatch "\.(json|tmp)$">
+    <FilesMatch "\.(json|tmp|sql|onnx|tflite)$">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "\.(json|tmp)$">
+    <FilesMatch "\.(json|tmp|sql|onnx|tflite)$">
         Order deny,allow
         Deny from all
     </FilesMatch>

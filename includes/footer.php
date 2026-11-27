@@ -31,11 +31,6 @@ $page_scripts = $page_scripts ?? [];
     <?php if (isset($use_chart) && $use_chart === true): ?>
         <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <?php endif; ?>
-    <?php if (in_array(basename($_SERVER['SCRIPT_FILENAME'] ?? ''), ['export-history.php','program-assignments.php','audit-logs.php','settings.php'], true)): ?>
-    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/admin-workspaces.css?v=<?= filemtime(__DIR__.'/../css/admin-workspaces.css') ?>">
-    <script src="<?= $APP_ROOT ?>js/admin-workspaces.js?v=<?= filemtime(__DIR__.'/../js/admin-workspaces.js') ?>"></script>
-    <?php endif; ?>
-
     <!-- Page-specific scripts -->
     <?php foreach ($page_scripts as $script): ?>
         <?php
@@ -66,6 +61,31 @@ $page_scripts = $page_scripts ?? [];
         <script>
             <?= $inline_scripts ?>
         </script>
+    <?php endif; ?>
+
+    <?php if (!empty($visionGuardEnabled)): ?>
+    <aside id="visionGuard" class="vision-guard" aria-label="Screen privacy guard">
+        <span role="status">Screen guard off.</span>
+        <button type="button" class="vision-control">Start screen guard</button>
+        <?php if (in_array($_SESSION['role'] ?? '', ['super_admin', 'registrar_admin'], true)): ?>
+        <a href="<?= $APP_ROOT ?>registrar/privacy-incidents.php">Incidents</a>
+        <?php endif; ?>
+    </aside>
+    <dialog id="visionCover" class="vision-dialog vision-cover" aria-labelledby="visionCoverTitle">
+        <div>
+            <h2 id="visionCoverTitle">Student records hidden</h2>
+            <p>A raised phone was detected near this screen.</p>
+            <form>
+                <label for="visionUnlockPassword">Account password</label>
+                <input id="visionUnlockPassword" class="form-control" type="password" autocomplete="current-password" required>
+                <p role="status"></p>
+                <div class="vision-actions"><button type="submit" data-primary>Unlock records</button></div>
+            </form>
+        </div>
+    </dialog>
+    <?php if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') !== 'file-storage.php'): ?>
+    <script defer src="<?= $APP_ROOT ?>js/registrar-vision.js?v=<?= filemtime(__DIR__ . '/../js/registrar-vision.js') ?>"></script>
+    <?php endif; ?>
     <?php endif; ?>
 
     <!-- Student AI chat widget (student role only) -->

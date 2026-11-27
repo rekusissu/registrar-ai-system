@@ -59,6 +59,7 @@ try {
                 " . db_optional_column('document_catalog', 'sla_days', 'c') . ",
                 CONCAT(s.first_name, ' ', s.last_name) AS student_name,
                 s.first_name, s.last_name, s.student_number, s.photo,
+                " . db_optional_column('students', 'campus', 's') . ",
                 " . studentPhotoSelectSql() . " AS photo_path,
                 -- Receipt sign-off names. dr.* gives the *_by ids only,
                 -- and the panel falls back to the bare id if these are
@@ -381,8 +382,8 @@ $catalog   = db_fill_optional(
 // probation / at-risk / loa, so the modal came up empty. Only soft-deleted
 // rows are excluded so a request can't be filed for a removed student.
 $students  = $db->fetchAll(
-    "SELECT id, student_number, CONCAT(first_name,' ',last_name) AS name
-       FROM students
+    "SELECT s.*, CONCAT(s.first_name,' ',s.last_name) AS name, " . studentPhotoSelectSql() . " AS photo_path
+       FROM students s
       WHERE status IS NULL OR status NOT IN ('archived')
       ORDER BY name"
 );
@@ -459,7 +460,8 @@ if ($deskLoadError !== null) {
     include '../includes/header.php';
     include '../includes/sidebar.php';
     ?>
-    <main class="dashboard-main">
+    <link rel="stylesheet" href="../css/document-reference.css?v=20261117">
+<main class="dashboard-main document-workspace">
       <div class="dashboard-container">
         <div class="panel" style="border:1px solid #fecaca;background:#fff;border-radius:16px;padding:26px 28px;box-shadow:0 8px 24px rgba(15,23,42,.045);max-width:760px">
           <div style="display:flex;gap:14px;align-items:flex-start">
@@ -495,6 +497,14 @@ if ($deskLoadError !== null) {
 
 <?php include '../includes/header.php'; ?>
 <?php include '../includes/sidebar.php'; ?>
+<?php
+$header_title       = 'Document Requests';
+$header_subtitle    = 'DOCUMENT SERVICES';
+$header_description = 'Review requirements, confirm payments, and keep every request moving toward release.';
+$header_icon        = 'fa-file-circle-check';
+$header_actions     = '<button type="button" class="btn btn-primary" onclick="openNewRequest()"><i class="fa-solid fa-plus" aria-hidden="true"></i> New request</button>';
+
+?>
 <style>
 /* Document requests ? registrar-blue system, shared with the other
    registrar modules (Students, Queue, Status Tracker). */
@@ -1008,19 +1018,14 @@ tr.is-blocked:hover{background:#fffbeb}
 @media(max-width:600px){.dq-head{padding:21px 18px}.dq-head h1{font-size:25px}.dq-head .header-actions{flex-direction:column;align-items:stretch}.dq-head .btn{justify-content:center}.dq-strip{grid-template-columns:1fr}.dq-metric{border-right:0;border-bottom:1px solid #e2e8f0}.dq-metric:last-child{border-bottom:0}.dq-search,.dq-filters select{width:100%}.dq-range{width:100%}.dq-range input[type="date"]{flex:1 1 0;width:auto}}
 @media(prefers-reduced-motion:reduce){.row-actions .btn{transition:none}}
 </style>
-<link rel="stylesheet" href="../css/document-desk-modern.css?v=20261110-compact">
-<link rel="stylesheet" href="../css/document-system-match.css?v=4">
+<link rel="stylesheet" href="../css/document-reference.css?v=20261121-upload3">
+
+
 <main class="dashboard-main">
+<?php include '../includes/page-header.php'; ?>
 <div class="dashboard-container">
 
-<header class="dq-head">
-    <div>
-        <div class="dq-kicker"><i class="fa-solid fa-file-circle-check"></i> Document services</div>
-        <h1>Document Requests</h1>
-        <p>Review requirements, confirm payments, and keep every request moving toward release.</p>
-    </div>
-
-</header>
+<nav class="dr-views" aria-label="Document workspace"><button type="button" data-desk-view="inbox" aria-pressed="true">Request inbox</button><button type="button" data-desk-view="queue" aria-pressed="false">Work queue</button><button type="button" data-desk-view="closed" aria-pressed="false">Completed requests</button></nav>
 <div class="doc-actionbar">
  <div class="doc-action-group"><span class="doc-action-label">Request intake</span><div class="doc-action-buttons"><button type="button" class="btn btn-primary" onclick="openNewRequest()"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> New Request</button><button type="button" class="btn btn-secondary" onclick="document.getElementById('workflowFilter').value='review';applyFilters();document.getElementById('workflowFilter').closest('.panel').scrollIntoView({behavior:'smooth',block:'start'})"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i> Review queue</button></div></div>
  <div class="doc-action-group"><span class="doc-action-label">Document tools</span><div class="doc-action-buttons"><button type="button" class="btn btn-secondary" onclick="const reports=document.querySelector('.desk-analytics');reports.open=!reports.open;if(reports.open)reports.scrollIntoView({behavior:'smooth',block:'start'})"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i> Activity reports</button><button type="button" class="btn btn-secondary" onclick="['docSearch','typeFilter','workflowFilter','statusFilter','waitFilter'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=''});applyFilters()"><i class="fa-solid fa-filter-circle-xmark" aria-hidden="true"></i> Clear filters</button></div></div>
@@ -1119,6 +1124,7 @@ tr.is-blocked:hover{background:#fffbeb}
     <div class="panel-toolbar">
         <div class="panel-title"><i class="fa-solid fa-list"></i> Document Requests</div>
     </div>
+    <nav class="dr-stages" aria-label="Filter request stage"><button type="button" data-desk-stage="" aria-pressed="true">All requests <b></b></button><button type="button" data-desk-stage="Filed">Filed <b></b></button><button type="button" data-desk-stage="Processing">Processing <b></b></button><button type="button" data-desk-stage="Ready">Ready <b></b></button><button type="button" data-desk-stage="closed">Closed <b></b></button></nav>
     <div class="dq-filters">
         <div class="dq-search">
             <i class="fas fa-search"></i>
@@ -1169,14 +1175,15 @@ tr.is-blocked:hover{background:#fffbeb}
             <tr>
                 <th>Student</th>
                 <th>Request</th>
-                <th>Status</th>
+                <th>Stage</th>
+                <th>Waiting on</th>
                 <th>Filed</th>
-                <th style="text-align:right;">Action</th>
+                <th style="text-align:right;">Next action</th>
             </tr>
         </thead>
         <tbody>
             <?php if (empty($requests)): ?>
-                <tr><td colspan="5" class="empty-state"><div class="dq-empty"><i class="fas fa-file-lines"></i><p>No document requests found</p><span>Requests appear here once a student or the registrar submits one.</span></div></td></tr>
+                <tr><td colspan="6" class="empty-state"><div class="dq-empty"><i class="fas fa-file-lines"></i><p>No document requests found</p><span>Requests appear here once a student or the registrar submits one.</span></div></td></tr>
             <?php else: foreach ($requests as $r):
                 $pill = $statusPill[$r['document_status']] ?? ['filed','fa-folder-open'];
                 $label = $statusLabel[$r['document_status']] ?? str_replace('_', ' ', $r['document_status']);
@@ -1258,7 +1265,7 @@ tr.is-blocked:hover{background:#fffbeb}
                           // matching the Students page, so the same person looks
                           // the same in both places. ?>
                     <?php
-                    $avatarUrl = studentPhotoUrl($r, '../');
+                    $avatarUrl = studentPhotoUrl(array_merge($r, ['id'=>(int)$r['student_id']]), '../');
                     $avatarIni = studentInitials((string) ($r['first_name'] ?? ''), (string) ($r['last_name'] ?? ''));
                     // Colour keyed to the student id, not the row index: the desk
                     // sorts by request id DESC, so an index-based colour changes
@@ -1266,15 +1273,16 @@ tr.is-blocked:hover{background:#fffbeb}
                     $avatarPalette = ['blue', 'green', 'purple', 'orange', 'pink'];
                     $avatarCls = $avatarPalette[abs(crc32((string) ($r['student_id'] ?? $r['id']))) % count($avatarPalette)];
                     ?>
-                    <td><div class="registry-student"><span class="registry-initials"><?= htmlspecialchars($avatarIni) ?></span><div><strong><?= htmlspecialchars($r['student_name']) ?></strong><small><?= htmlspecialchars($r['student_number']) ?></small></div></div></td>
+                    <td><div class="registry-student"><?php if($avatarUrl): ?><img class="dr-student-photo" src="<?= htmlspecialchars($avatarUrl,ENT_QUOTES) ?>" alt=""><?php else: ?><span class="registry-initials"><?= htmlspecialchars($avatarIni) ?></span><?php endif; ?><div><strong><?= htmlspecialchars($r['student_name']) ?></strong><small><?= htmlspecialchars($r['student_number']) ?></small></div></div></td>
  <td><div class="registry-document"><strong><?= htmlspecialchars($r['catalog_name']??ucwords(str_replace('_',' ',$r['document_type']))) ?></strong><small><?= htmlspecialchars($r['request_id']??('#'.$r['id'])) ?><span>·</span>₱<?= number_format((float)$r['fee_amount'],2) ?></small></div></td>
- <td><span data-state="<?= htmlspecialchars($st) ?>" class="registry-status<?= $blocker?' is-held':'' ?>"><?= htmlspecialchars($blocker?'On hold':(doc_review_pending($r)?'For review':(doc_payment_pending($r)?'Payment pending':($st==='Processing'?'Preparing':($st==='Ready'?'Ready for release':$label))))) ?></span></td>
+ <td><span data-state="<?= htmlspecialchars($st) ?>" class="registry-status"><?= htmlspecialchars(in_array($st,['Pending_Clearance','Awaiting_Payment'],true)?'Filed':$label) ?></span></td>
+ <td><span class="dr-wait<?= $blocker?' is-held':'' ?>"><?= htmlspecialchars($blocker?$blocker['reason']:(doc_review_pending($r)?'Requirements review':(doc_payment_pending($r)?'Payment confirmation':($st==='Ready'?'Student pickup':'None')))) ?></span></td>
  <td><div class="registry-date"><?= htmlspecialchars(date('M j, Y',strtotime($r['request_date']))) ?><small><?= htmlspecialchars(date('g:i A',strtotime($r['request_date']))) ?></small></div></td>
- <td style="text-align:right"><button class="registry-view" type="button" onclick="toggleDetail(<?= (int)$r['id'] ?>);event.stopPropagation()" aria-haspopup="dialog">View request <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></button></td>
+ <td style="text-align:right"><?php if($next!==null): ?><button type="button" class="btn btn-primary btn-sm dr-next" onclick="event.stopPropagation();<?= htmlspecialchars($next['handler']) ?>(<?= (int)$r['id'] ?><?= ($next['wants']??'')==='btn'?',this':'' ?>)"><?= htmlspecialchars($next['label']) ?></button><?php endif; ?><button class="registry-view" type="button" onclick="toggleDetail(<?= (int)$r['id'] ?>);event.stopPropagation()" aria-haspopup="dialog">View request <i class="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i></button></td>
  </tr>
 
                 <tr class="doc-detail-row" id="detail-<?= (int)$r['id'] ?>" style="display:none;">
- <td colspan="5"><section class="rd-detail" aria-label="Request details">
+ <td colspan="6"><section class="rd-detail" aria-label="Request details">
  <?php $rdChannel=match((string)($r['payment_method']??'Counter')){'Online'=>'GCash','Bank_Transfer'=>'Bank transfer',default=>'Registrar counter'}; $rdReceipt=doc_receipt_state($r); $rdPayment=!empty($r['paid_at'])?'Payment confirmed':($rdReceipt==='waived'?'Receipt requirement waived':(doc_review_pending($r)?'Not requested — review comes first':($rdReceipt==='submitted'?'Receipt awaiting verification':((float)$r['fee_amount']<=0?'No fee required':'Awaiting payment')))); ?>
  <header class="rd-header"><div><span class="rd-eyebrow">REQUEST DETAILS</span><h3><?= htmlspecialchars($r['catalog_name']??ucwords(str_replace('_',' ',$r['document_type']))) ?></h3><p><?= htmlspecialchars($r['request_id']??('#'.$r['id'])) ?> <span>·</span> <?= htmlspecialchars($r['student_name']) ?></p></div><?php if($st!=='Rejected'): ?><button class="btn btn-secondary btn-sm" onclick="openPreview(<?= (int)$r['id'] ?>);event.stopPropagation()"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> Preview &amp; print</button><?php endif; ?></header>
  <?php if($blocker): ?><div class="rd-hold"><span class="rd-hold-icon"><i class="fa-solid fa-pause" aria-hidden="true"></i></span><div><strong>Request on hold</strong><p><?= htmlspecialchars($blocker['reason']) ?></p><small>Since <?= htmlspecialchars(date('M j, Y',strtotime((string)$blocker['since']))) ?> · <?= ($r['blocked_source']??'')==='registrar'?'Registrar review needed to lift this hold':'Pending account or payment clearance' ?></small></div><?php if(($r['blocked_source']??'')==='registrar'): ?><button class="btn btn-sm btn-secondary" onclick="liftHold(<?= (int)$r['id'] ?>);event.stopPropagation()">Lift hold</button><?php endif; ?></div><?php endif; ?>
@@ -1290,7 +1298,7 @@ tr.is-blocked:hover{background:#fffbeb}
  <footer class="rd-workflow-actions"><span>Next action for this request</span><div><?php if($next!==null): ?><button type="button" class="btn btn-primary" onclick="closeRequestView();<?= htmlspecialchars($next['handler']) ?>(<?= (int)$r['id'] ?><?= ($next['wants']??'')==='btn'?',this':'' ?>)"><i class="fa-solid <?= htmlspecialchars($next['icon']) ?>" aria-hidden="true"></i> <?= htmlspecialchars($next['label']) ?></button><?php endif; ?><?php if(!in_array($st,['Claimed','Rejected','Cancelled'],true)): ?><button type="button" class="btn btn-secondary" onclick="closeRequestView();rejectDoc(<?= (int)$r['id'] ?>)">Reject request</button><?php endif; ?></div></footer>
  </section></td></tr>
             <?php endforeach; endif; ?>
-            <tr id="docNoMatch" style="display:none;"><td colspan="5" class="empty-state"><div class="dq-empty"><i class="fas fa-magnifying-glass"></i><p>No requests match your search</p><span>Try a different name, ID number, document, or clear the filters.</span></div></td></tr>
+            <tr id="docNoMatch" style="display:none;"><td colspan="6" class="empty-state"><div class="dq-empty"><i class="fas fa-magnifying-glass"></i><p>No requests match your search</p><span>Try a different name, ID number, document, or clear the filters.</span></div></td></tr>
         </tbody>
     </table>
     </div>
@@ -1359,7 +1367,7 @@ tr.is-blocked:hover{background:#fffbeb}
     <div class="nq-facts"><div class="nq-fee"><div><div class="nq-fee-cap">Estimated document fee</div><div class="nq-fee-note" id="nrFeePreview">Choose a document to see the fee</div></div><div class="nq-fee-amount" id="nrFeeAmount">&#8369;0.00</div></div><p class="nq-fact"><i class="fa-solid fa-building-columns" aria-hidden="true"></i> Collection at the registrar counter</p></div>
    </div>
    <input type="hidden" name="request_type" id="nrPriority" value="Regular">
-   <div class="modal-footer"><button type="button" class="btn btn-secondary" id="nrBackBtn" onclick="nrPreviousStep()">Cancel</button><span class="nr-footer-note">Saved only when you submit</span><button type="button" class="btn btn-primary" id="nrNextBtn" onclick="nrNextStep()">Continue <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button><button type="submit" class="btn btn-primary" id="nrSubmitBtn" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> Submit for review</button></div>
+   <div class="modal-footer"><button type="button" class="btn btn-secondary" id="nrBackBtn" onclick="nrPreviousStep()">Cancel</button><span class="nr-footer-note">Saved only when you submit</span><button type="button" class="btn btn-primary" id="nrNextBtn" onclick="nrNextStep()">Continue <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></button><button type="submit" class="btn btn-primary" id="nrSubmitBtn" hidden><i class="fa-solid fa-check" aria-hidden="true"></i> File request</button></div>
   </form>
   <section id="nrSuccess" class="nr-success" hidden role="status"><span class="nr-success-icon"><i class="fa-solid fa-check" aria-hidden="true"></i></span><span class="nr-success-kicker">REQUEST CREATED</span><h4>Submitted for review</h4><p id="nrSuccessReference"></p><p>The request is now in the requirements-review queue. Review the supporting documents before requesting payment.</p><div class="nr-success-actions"><button type="button" class="btn btn-secondary" onclick="openNewRequest()">Create another request</button><a class="btn btn-primary" href="documents.php">Return to requests <i class="fa-solid fa-arrow-right" aria-hidden="true"></i></a></div></section>
  </div>
@@ -1993,7 +2001,16 @@ function applyRevFilter() {
 </script>
 
 <script src="../js/request-view-modal.js?v=1"></script>
-<script src="../js/document-intake.js?v=20261110-payment-choices"></script>
+<script src="../js/document-intake.js?v=20261117"></script>
+<?php
+$deskData = array_map(static function($r) {
+ return ['id'=>(int)$r['id'],'reference'=>$r['request_id']??('#'.$r['id']),'student_id'=>(int)$r['student_id'],'catalog_id'=>(int)($r['catalog_id']??0),'student'=>$r['student_name'],'number'=>$r['student_number'],'document'=>$r['catalog_name']??$r['document_type'],'stage'=>$r['document_status'],'fee'=>(float)$r['fee_amount'],'quantity'=>(int)($r['quantity']??1),'campus'=>$r['campus']??'','filed'=>substr($r['request_date'],0,10),'hold'=>$r['_blocker']['reason']??'','manual_hold'=>($r['blocked_source']??'')==='registrar','review_pending'=>doc_review_pending($r),'payment_pending'=>doc_payment_pending($r),'paid_at'=>$r['paid_at']??null,'receipt'=>!empty($r['payment_receipt_path']),'receipt_state'=>doc_receipt_state($r),'receipt_image'=>in_array(strtolower(pathinfo($r['payment_receipt_path']??'',PATHINFO_EXTENSION)),['jpg','jpeg','png','webp'],true),'receipt_reference'=>$r['official_receipt']??'','payment'=>$r['payment_method']??'Counter','missing'=>$r['_missing']??[],'files'=>array_map(static function($a){return ['id'=>(int)$a['id'],'name'=>$a['original_name']];},$r['_attachments']??[])];
+},$requests);
+$deskStudents = array_map(static function($s){return ['id'=>(int)$s['id'],'name'=>$s['name'],'number'=>$s['student_number'],'program'=>$s['course']??'','year'=>$s['year_level']??'','campus'=>$s['campus']??'','photo'=>studentPhotoUrl($s,'../')];},$students);
+$deskRequirements=[];foreach($catalog as $c){$deskRequirements[(int)$c['id']]=doc_requirements((int)$c['id']);}
+?>
+<script id="documentDeskData" type="application/json"><?= json_encode(['requests'=>$deskData,'students'=>$deskStudents,'requirements'=>$deskRequirements,'upload_limit'=>DOC_ATTACHMENT_MAX_BYTES,'upload_extensions'=>DOC_ATTACHMENT_EXT],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
+<script src="../js/document-reference.js?v=20261121-upload3"></script>
 <?php include '../includes/footer.php'; ?>
 
 

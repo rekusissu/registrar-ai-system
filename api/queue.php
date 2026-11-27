@@ -134,6 +134,10 @@ if ($action === 'state') {
         // console shows the person at THIS desk, not whoever was called last
         // anywhere. `windows` carries the full board for the summary strip.
         $serving = $windowMap[$myWindow] ?? null;
+        if ($serving) {
+            $serving['parent_id_check'] = !empty($db->fetchOne('SELECT * FROM queue_tickets WHERE id=?',
+                [$serving['ticket_id']])['parent_id_check']);
+        }
 
         $waitingRows = $db->fetchAll(
             "SELECT * FROM queue_tickets
@@ -154,6 +158,7 @@ if ($action === 'state') {
                 'joined_at'     => $w['joined_at'],
                 'txn_type'      => $w['txn_type'] ?? 'service',
                 'priority_group'=> $w['priority_group'] ?? 'student',
+                'parent_id_check'=> !empty($w['parent_id_check']),
                 'window'        => queueWindowForLane($w['txn_type'] ?? 'service', $w['priority_group'] ?? 'student'),
             ];
         }

@@ -1,77 +1,54 @@
 <?php
-// seed.php — auto-import registrar_ai.sql on fresh databases
-// Called by docker entrypoint; can also be run manually: php seed.php
-//
-// The single registrar_ai.sql file contains all tables and seed data.
-// No separate migration files needed.
-
-// Only run from CLI or entrypoint (not from web)
-if (php_sapi_name() !== 'cli') {
+// Import the consolidated schema only into an empty database.
+if (PHP_SAPI !== 'cli') {
     http_response_code(403);
-    echo 'CLI only.';
-    exit(1);
+    exit('CLI only.');
 }
 
 require_once __DIR__ . '/shared/config.php';
-// database.php provides the PDO Database helper class.
-require_once __DIR__ . '/shared/database.php';
+
+if (!$conn instanceof mysqli) {
+    fwrite(STDERR, "Database connection unavailable.\n");
+    exit(1);
+}
 
 try {
-    $db = Database::getInstance();
-    $pdo = $db->getConnection();
-
-    // ── Import base schema if users table is missing ────────────────
-    $r = $db->fetchColumn("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'users'", [DB_NAME]);
-    if ($r && (int)$r > 0) {
-        echo "Database already seeded (users table exists).\n";
-    } else {
-        $sqlFile = __DIR__ . '/registrar_ai.sql';
-        if (!is_file($sqlFile)) {
-            echo "ERROR: registrar_ai.sql not found at $sqlFile\n";
-            exit(1);
-        }
-
-        echo "Database is empty. Importing registrar_ai.sql …\n";
-
-        $sql = file_get_contents($sqlFile);
-        if ($sql === false) {
-            echo "ERROR: Could not read registrar_ai.sql\n";
-            exit(1);
-        }
-
-        // Split on statement separator, filter empty, execute one-by-one
-        $statements = array_filter(
-            array_map('trim', explode(';', $sql)),
-            fn($s) => $s !== ''
-        );
-
-        $imported = 0;
-        $errors = 0;
-        foreach ($statements as $stmt) {
-            try {
-                $pdo->exec($stmt);
-                $imported++;
-            } catch (PDOException $e) {
-                $errors++;
-                // Duplicate-table or already-exists is fine on re-runs
-                if ($e->getCode() !== '42S01' && !str_contains($e->getMessage(), 'already exists')) {
-                    echo "WARNING: " . $e->getMessage() . "\n  Statement: " . substr($stmt, 0, 120) . "…\n";
-                }
+    $conn->set_charset(DB_CHARSET);
+    // Serialize first boot across replicas sharing the same database.
+    $lockName = 'registrar-seed:' . sha1(DB_NAME);
+    $lock = $conn->query("SELECT GET_LOCK('$lockName', 30)")->fetch_row()[0];
+    if ((int) $lock !== 1) {
+        throw new RuntimeException('Could not acquire the database setup lock.');
+    }
+    try {
+        $tables = array_column($conn->query('SHOW FULL TABLES')->fetch_all(MYSQLI_NUM), 0);
+        if (in_array('users', $tables, true)) {
+            echo "Database already seeded. Apply migrations separately.\n";
+        } elseif ($tables !== []) {
+            throw new RuntimeException('The database is not empty and has no users table. Review it before importing.');
+        } else {
+            $sql = file_get_contents(__DIR__ . '/registrar_ai.sql');
+            if ($sql === false || !$conn->multi_query($sql)) {
+                throw new RuntimeException('Could not start the schema import.');
             }
+            do {
+                $result = $conn->store_result();
+                if ($result instanceof mysqli_result) {
+                    $result->free();
+                }
+                if (!$conn->more_results()) {
+                    break;
+                }
+                if (!$conn->next_result()) {
+                    throw new RuntimeException('A schema statement failed.');
+                }
+            } while (true);
+            echo "Database schema imported successfully.\n";
         }
-        echo "Imported $imported statement(s), $errors warning(s).\n";
+    } finally {
+        $conn->query("SELECT RELEASE_LOCK('$lockName')");
     }
-
-    // ── Verify ──────────────────────────────────────────────────────
-    $r = $db->fetchColumn("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'users'", [DB_NAME]);
-    if ($r && (int)$r > 0) {
-        echo "SUCCESS: Database ready. Users table exists.\n";
-        exit(0);
-    } else {
-        echo "ERROR: Import completed but users table still missing.\n";
-        exit(1);
-    }
-} catch (Throwable $e) {
-    echo "FATAL: " . $e->getMessage() . "\n";
+} catch (Throwable $error) {
+    fwrite(STDERR, 'Database setup failed: ' . $error->getMessage() . PHP_EOL);
     exit(1);
 }

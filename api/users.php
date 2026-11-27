@@ -17,6 +17,8 @@ require_once __DIR__ . '/../shared/csrf_guard.php';
 require_once __DIR__ . '/../shared/functions.php';
 require_once __DIR__ . '/../shared/password_policy.php';
 require_once __DIR__ . '/../shared/auth_security.php';
+require_once __DIR__ . '/../shared/registrar_vision.php';
+requireCsrf();
 
 if (!isLoggedIn()) {
     echo json_encode(['success' => false, 'message' => 'Unauthorized.']);
@@ -105,7 +107,20 @@ if ($method === 'POST') {
         exit;
     }
 
-    $id = $db->insert('users', [
+    $photo = (string) ($input['identity_photo'] ?? '');
+    if ($photo === '' || ($input['identity_photo_confirmed'] ?? false) !== true) {
+        echo json_encode(['success' => false, 'photo_error' => true, 'message' => 'Add a 2×2 ID photo and confirm it belongs to this user.']);
+        exit;
+    }
+    $checked = registrarVisionPhotoCheck($photo);
+    if (!$checked['ok']) {
+        echo json_encode(['success' => false, 'photo_error' => true, 'message' => $checked['message']]);
+        exit;
+    }
+
+    $db->beginTransaction();
+    try {
+        $id = $db->insert('users', [
         'email'         => strtolower($email),
         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
         'full_name'     => $fullName,
@@ -116,7 +131,18 @@ if ($method === 'POST') {
         'updated_at'    => date('Y-m-d H:i:s'),
     ]);
 
-    logActivity($_SESSION['user_id'], 'user_create', null, 'users', $id);
+        saveUserIdentityPhoto($db, $id, $checked);
+        writeAuditActivity($db, $_SESSION['user_id'], 'user_create', null, 'users', $id, null, [
+            'full_name' => $fullName, 'email' => strtolower($email), 'role' => $role,
+            'is_active' => true, 'photo_on_file' => true,
+        ]);
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        error_log('[user-create] ' . get_class($e));
+        echo json_encode(['success' => false, 'message' => 'The account and ID photo could not be saved.']);
+        exit;
+    }
     echo json_encode(['success' => true, 'message' => 'User created.', 'data' => ['id' => $id]]);
     exit;
 }
@@ -149,7 +175,7 @@ if ($method === 'PUT' || $method === 'PATCH') {
             exit;
         }
         $db->beginTransaction();
-        try {finalizePasswordChange($db,(int)$id,password_hash($password,PASSWORD_DEFAULT));logActivity($_SESSION['user_id'],'user_password_reset',null,'users',$id);$db->commit();}
+        try {finalizePasswordChange($db,(int)$id,password_hash($password,PASSWORD_DEFAULT));writeAuditActivity($db, $_SESSION['user_id'], 'user_password_reset', 'Password changed by an administrator.', 'users', $id);$db->commit();}
         catch(Throwable $e){$db->rollBack();error_log('[user-password-reset] '.$e->getMessage());http_response_code(500);echo json_encode(['success'=>false,'message'=>'Password reset could not be completed.']);exit;}
         echo json_encode(['success' => true, 'message' => 'Password updated.']);
         exit;
@@ -177,7 +203,10 @@ if ($method === 'PUT' || $method === 'PATCH') {
             'is_active'  => $newActive,
             'updated_at' => date('Y-m-d H:i:s'),
         ], 'id = ?', [$id]);
-        logActivity($_SESSION['user_id'], $newActive ? 'user_enable' : 'user_disable', null, 'users', $id);
+        if ((int) $user['is_active'] !== $newActive) {
+            logActivity($_SESSION['user_id'], $newActive ? 'user_enable' : 'user_disable', null, 'users', $id,
+                ['is_active' => (bool) $user['is_active']], ['is_active' => (bool) $newActive]);
+        }
         echo json_encode(['success' => true, 'message' => $newActive ? 'User enabled.' : 'User disabled.']);
         exit;
     }
@@ -218,18 +247,56 @@ if ($method === 'PUT' || $method === 'PATCH') {
         $studentId = $newStudentId;
     }
 
+    $checked = null;
+    if (!empty($input['identity_photo'])) {
+        if (($input['identity_photo_confirmed'] ?? false) !== true) {
+            echo json_encode(['success' => false, 'photo_error' => true, 'message' => 'Confirm this ID photo belongs to the user.']);
+            exit;
+        }
+        $checked = registrarVisionPhotoCheck((string) $input['identity_photo']);
+        if (!$checked['ok']) {
+            echo json_encode(['success' => false, 'photo_error' => true, 'message' => $checked['message']]);
+            exit;
+        }
+    }
+
+    $db->beginTransaction();
+    try {
+        $previous = $db->fetchOne('SELECT full_name, role, student_id FROM users WHERE id=? FOR UPDATE', [$id]);
+        $before = ['full_name' => $previous['full_name'], 'role' => $previous['role'],
+            'student_id' => $previous['student_id'] === null ? null : (int) $previous['student_id']];
+        $after = ['full_name' => $fullName, 'role' => $role, 'student_id' => $studentId === null ? null : (int) $studentId];
+        $db->update('users', [
+            'full_name'  => $fullName,
+            'role'       => $role,
+            'student_id' => $studentId,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ], 'id = ?', [$id]);
+        if ($checked) {
+            $hadPhoto = (bool) $db->fetchColumn('SELECT COUNT(*) FROM user_identity_photos WHERE user_id=?', [$id]);
+            saveUserIdentityPhoto($db, $id, $checked);
+            writeAuditActivity($db, $_SESSION['user_id'], 'user_photo_update', null, 'users', $id,
+                ['photo_on_file' => $hadPhoto], ['photo_on_file' => true, 'operation' => $hadPhoto ? 'Replaced' : 'Added']);
+        }
+        $changed = array_keys(array_filter($after, static fn($value, $key) => $value !== $before[$key], ARRAY_FILTER_USE_BOTH));
+        if ($changed) {
+            $keys = array_flip($changed);
+            writeAuditActivity($db, $_SESSION['user_id'], 'user_update', null, 'users', $id,
+                array_intersect_key($before, $keys), array_intersect_key($after, $keys));
+        }
+        $db->commit();
+    } catch (Throwable $e) {
+        $db->rollBack();
+        error_log('[user-update] ' . get_class($e));
+        echo json_encode(['success' => false, 'message' => 'The account changes could not be saved.']);
+        exit;
+    }
+
     // If editing self, keep session name in sync
     if ((int)$user['id'] === (int)$_SESSION['user_id']) {
         $_SESSION['full_name'] = $fullName;
         $_SESSION['role'] = $role;
     }
-    $db->update('users', [
-        'full_name'  => $fullName,
-        'role'       => $role,
-        'student_id' => $studentId,
-        'updated_at' => date('Y-m-d H:i:s'),
-    ], 'id = ?', [$id]);
-    logActivity($_SESSION['user_id'], 'user_update', null, 'users', $id);
     echo json_encode(['success' => true, 'message' => 'User updated.']);
     exit;
 }
@@ -259,7 +326,10 @@ if ($method === 'DELETE' && $id) {
         'is_active'  => 0,
         'updated_at' => date('Y-m-d H:i:s'),
     ], 'id = ?', [$id]);
-    logActivity($_SESSION['user_id'], 'user_delete', null, 'users', $id);
+    if ($user['is_active']) {
+        logActivity($_SESSION['user_id'], 'user_delete', null, 'users', $id,
+            ['is_active' => true], ['is_active' => false]);
+    }
     echo json_encode(['success' => true, 'message' => 'User deleted (disabled).']);
     exit;
 }

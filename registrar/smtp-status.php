@@ -24,7 +24,10 @@ if ($hasVendor) {
 
 /** Never print the password — scrub it from error text. */
 function smtpRedact(string $text): string {
-    return defined('SMTP_PASS') && SMTP_PASS !== '' ? str_replace(SMTP_PASS, '********', $text) : $text;
+    foreach (['SMTP_PASS', 'BREVO_API_KEY', 'GMAIL_API_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN'] as $name) {
+        if (defined($name) && (string) constant($name) !== '') $text = str_replace((string) constant($name), '[redacted]', $text);
+    }
+    return $text;
 }
 
 /** Which transport will actually carry a send right now. */
@@ -107,7 +110,7 @@ function smtpRunSendTest(): array {
         '<p>This is a test email from the Registrar system to verify email delivery.</p>'
     );
     if ($ok) {
-        return ['ok' => true, 'message' => 'Test email sent to ' . htmlspecialchars($to) . '. Check the inbox (and spam folder).'];
+        return ['ok' => true, 'message' => 'Test email submitted to ' . $to . '. Check the inbox (and spam folder).'];
     }
     // Show the transport's own reason. Pointing at the PHP error log was
     // useless on shared hosting, where the admin has no way to read it —
@@ -137,117 +140,101 @@ if (strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
 // The old check only looked at SMTP_HOST, so a Brevo-only deployment
 // reported "Not found (falling back to empty)" while mail was in fact
 // configured and working. Probe every transport that can enable email.
-$brevoSet = env('BREVO_API_KEY') !== '' && env('BREVO_API_KEY') !== false;
-$envSet   = $brevoSet || (env('SMTP_HOST') !== '' && env('SMTP_HOST') !== false);
-$fileSet  = is_file(__DIR__ . '/../shared/email_secret.local');
-$credSource = $envSet ? 'Environment variables' : ($fileSet ? 'shared/email_secret.local' : 'Not found (falling back to empty)');
+$configKeys = ['BREVO_API_KEY', 'GMAIL_API_CLIENT_ID', 'GMAIL_API_CLIENT_SECRET', 'GMAIL_REFRESH_TOKEN',
+    'SMTP_HOST', 'SMTP_USER', 'SMTP_PASS', 'MAIL_FROM'];
+$usingEnvironment = false;
+$usingFile = false;
+foreach ($configKeys as $configKey) {
+    if (env($configKey)) $usingEnvironment = true;
+    elseif (emailSecretFromLocal($configKey)) $usingFile = true;
+}
+$credSource = $usingEnvironment && $usingFile ? 'Environment and local config'
+    : ($usingEnvironment ? 'Environment' : ($usingFile ? 'Local config' : 'Not set'));
 $configured = defined('EMAIL_CONFIGURED') && EMAIL_CONFIGURED;
 $hasOpenssl = extension_loaded('openssl');
 $hasCurl    = function_exists('curl_init');
 $transport  = smtpActiveTransport();
 $mailFrom   = (defined('MAIL_FROM') ? MAIL_FROM : '') ?: (defined('SMTP_USER') ? SMTP_USER : '');
 
-$page_title = 'SMTP Status';
-$APP_ROOT   = '../';
+$smtpReady = $configured && $mailFrom !== '' && match ($transport) {
+    'Brevo API', 'Gmail API' => $hasCurl,
+    'SMTP' => $hasPhpMailer && $hasOpenssl,
+    default => false,
+};
+$smtpSummary = [
+    ['Setup status', $smtpReady ? 'Configured' : 'Needs attention', $smtpReady ? 'green' : 'amber', 'Local configuration check'],
+    ['Preferred transport', $transport, 'blue', 'First configured delivery path'],
+    ['Configured sender', $mailFrom ?: 'Not set', 'violet', 'Used for test emails'],
+];
+$diagnostics = [
+    ['Credential source', $credSource],
+    ['Preferred transport', $transport],
+    ['Configured sender', $mailFrom ?: 'Not set'],
+    ['Brevo API key', BREVO_CONFIGURED ? 'Present' : 'Not set'],
+    ['Gmail API credentials', GMAIL_API_CONFIGURED ? 'Configured' : 'Not set'],
+    ['SMTP host', SMTP_HOST !== '' ? SMTP_HOST . ':' . (int) SMTP_PORT : 'Not set'],
+    ['PHPMailer', $hasPhpMailer ? 'Installed' : 'Not installed'],
+    ['cURL', $hasCurl ? 'Enabled' : 'Unavailable'],
+    ['OpenSSL', $hasOpenssl ? 'Enabled' : 'Unavailable'],
+];
+
+$workspaceTitle = $page_title = 'SMTP Status';
+$workspaceKicker = 'REGISTRAR / EMAIL DIAGNOSTICS';
+$workspaceDescription = 'Review outgoing email configuration and run a delivery test.';
+$workspaceIcon = 'envelope-circle-check';
+$APP_ROOT = '../';
 $ACTIVE_NAV = 'smtp';
-$body_page  = 'smtp-status';          // scopes the admin-blue layer
-$extra_css  = ['admin.css'];
-include '../includes/header.php';
-include '../includes/sidebar.php';
+$body_page = 'smtp-status';
+$extra_css = ['users-workspace.css', 'registrar-metric-strip.css', 'account-workspaces.css'];
+require __DIR__ . '/../includes/header.php';
+require __DIR__ . '/../includes/sidebar.php';
 ?>
 <main class="dashboard-main">
-    <div class="dashboard-container">
-
-        <header class="adm-head">
-            <div>
-                <div class="adm-kicker"><i class="fas fa-envelope-open-text"></i> Outbound mail</div>
-                <h1>Email delivery</h1>
-                <p>Which transport carries outgoing mail, where the sender comes from, and whether the host can actually make the call.</p>
+<div class="dashboard-container uw-workspace" id="smtpWorkspace" data-account-workspace>
+    <?php require __DIR__ . '/../includes/account-workspace-hero.php'; ?>
+    <div class="stu-strip ac-smtp-summary" aria-label="Email configuration summary">
+        <?php foreach ($smtpSummary as [$label, $value, $tone, $hint]): ?>
+            <div class="stu-metric tone-<?= $tone ?>">
+                <p class="stu-metric-label"><?= $label ?></p>
+                <strong class="stu-metric-value"><?= htmlspecialchars($value) ?></strong>
+                <div class="stu-metric-foot"><?= $hint ?></div>
             </div>
-            <div class="adm-head-actions">
-                <span class="adm-chip <?= $configured ? ($transport === 'None' ? 'bad' : 'ok') : 'bad' ?>">
-                    <i class="fas <?= $configured && $transport !== 'None' ? 'fa-circle-check' : 'fa-circle-xmark' ?>"></i>
-                    <?= $configured && $transport !== 'None' ? 'Ready' : 'Not sending' ?>
-                </span>
-            </div>
-        </header>
-
-        <?php if ($actionResult): ?>
-        <div class="adm-panel" style="margin-bottom:18px;border-left:3px solid <?= $actionResult['ok'] ? '#16a34a' : '#dc2626' ?>;">
-            <div class="adm-panel-body" style="display:flex;gap:11px;align-items:flex-start;">
-                <i class="fas <?= $actionResult['ok'] ? 'fa-circle-check' : 'fa-circle-xmark' ?>" style="font-size:17px;margin-top:1px;color:<?= $actionResult['ok'] ? '#16a34a' : '#dc2626' ?>;"></i>
-                <div>
-                    <div style="font-weight:700;font-size:13px;color:#172554;"><?= $actionResult['ok'] ? 'Test passed' : 'Test failed' ?></div>
-                    <div style="font-size:12.5px;line-height:1.5;color:#475569;margin-top:2px;"><?= htmlspecialchars($actionResult['message']) ?></div>
-                </div>
-            </div>
-        </div>
-        <?php endif; ?>
-
-        <div class="adm-stats" style="--adm-cols:3" aria-label="Mail transport summary">
-            <div class="adm-stat <?= $configured && $transport !== 'None' ? 'tone-green' : 'tone-red' ?>">
-                <div class="adm-stat-icon"><i class="fas fa-envelope"></i></div>
-                <div><div class="adm-stat-value" style="font-size:19px;"><?= htmlspecialchars($transport) ?></div><div class="adm-stat-label">Active transport</div></div>
-            </div>
-            <div class="adm-stat <?= $mailFrom !== '' ? '' : 'tone-red' ?>">
-                <div class="adm-stat-icon"><i class="fas fa-signature"></i></div>
-                <div><div class="adm-stat-value" style="font-size:15px;overflow-wrap:anywhere;"><?= $mailFrom !== '' ? htmlspecialchars($mailFrom) : 'Not set' ?></div><div class="adm-stat-label">Sender address</div></div>
-            </div>
-            <div class="adm-stat <?= $hasCurl ? 'tone-green' : 'tone-red' ?>">
-                <div class="adm-stat-icon"><i class="fas fa-plug"></i></div>
-                <div><div class="adm-stat-value" style="font-size:19px;"><?= $hasCurl ? 'Enabled' : 'Disabled' ?></div><div class="adm-stat-label">cURL on this host</div></div>
-            </div>
-        </div>
-
-        <div class="adm-panel">
-            <div class="adm-panel-title"><i class="fas fa-sliders"></i> Configuration</div>
-            <dl class="adm-kv">
-                <dt>Credential source</dt>
-                <dd class="<?= $envSet ? 'val-ok' : 'val-warn' ?>"><?= htmlspecialchars($credSource) ?></dd>
-                <dt>Active transport</dt>
-                <dd><strong><?= htmlspecialchars($transport) ?></strong></dd>
-                <dt>Sender address</dt>
-                <dd class="<?= $mailFrom !== '' ? 'val-ok' : 'val-bad' ?>"><?= $mailFrom !== ''
-                        ? htmlspecialchars($mailFrom) . ' <span style="color:#64748b;font-weight:500;">(must be verified in Brevo)</span>'
-                        : 'Not set — every send will be rejected. Set MAIL_FROM.' ?></dd>
-                <dt>Brevo API key</dt>
-                <dd class="<?= (defined('BREVO_CONFIGURED') && BREVO_CONFIGURED) ? 'val-ok' : 'val-mute' ?>">
-                    <?= (defined('BREVO_CONFIGURED') && BREVO_CONFIGURED) ? 'Present' : 'Not set' ?>
-                </dd>
-                <dt>SMTP host</dt>
-                <dd class="<?= (defined('SMTP_HOST') && SMTP_HOST !== '') ? 'val-ok' : 'val-mute' ?>">
-                    <?= (defined('SMTP_HOST') && SMTP_HOST !== '') ? '<code>' . htmlspecialchars(SMTP_HOST) . ':' . intval(SMTP_PORT ?? 587) . '</code>' : 'Not used' ?>
-                </dd>
-                <dt>PHPMailer (vendor)</dt>
-                <dd class="<?= $hasPhpMailer ? 'val-ok' : 'val-warn' ?>">
-                    <?= $hasPhpMailer ? 'Installed' : 'Missing — run composer install on this host' ?>
-                </dd>
-                <dt>cURL extension</dt>
-                <dd class="<?= $hasCurl ? 'val-ok' : 'val-bad' ?>">
-                    <?= $hasCurl ? 'Enabled' : 'Disabled — the Brevo transport cannot work without it' ?>
-                </dd>
-                <dt>OpenSSL extension</dt>
-                <dd class="<?= $hasOpenssl ? 'val-ok' : 'val-warn' ?>">
-                    <?= $hasOpenssl ? 'Enabled' : 'Disabled (STARTTLS needs it)' ?>
-                </dd>
-            </dl>
-        </div>
-
-        <div class="adm-panel">
-            <div class="adm-panel-title"><i class="fas fa-vial-circle-check"></i> Send a test</div>
-            <div class="adm-panel-body">
-                <form method="post" class="adm-test-row">
-                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
-                    <button type="submit" name="action" value="test_connection" class="btn btn-secondary"><i class="fas fa-plug"></i> Check transport</button>
-                    <button type="submit" name="action" value="test_send" class="btn btn-primary" <?= $configured ? '' : 'disabled' ?>><i class="fas fa-paper-plane"></i> Send test email</button>
-                    <?php if (!$configured): ?>
-                    <span style="font-size:12px;color:#b45309;"><i class="fas fa-triangle-exclamation"></i> Set BREVO_API_KEY or the SMTP_* variables, then reload.</span>
-                    <?php endif; ?>
-                </form>
-                <p class="adm-note">A test email goes to <?= htmlspecialchars($mailFrom !== '' ? $mailFrom : 'the sender address') ?>. Check the spam folder if it does not arrive. Failures are written to the PHP error log with a <code>mail:</code> prefix.</p>
-            </div>
-        </div>
-
+        <?php endforeach; ?>
     </div>
+    <?php if ($actionResult): ?>
+    <section class="ac-feedback ac-smtp-feedback" data-ok="<?= $actionResult['ok'] ? 'true' : 'false' ?>" role="status">
+        <strong><?= $actionResult['ok'] ? 'Test completed' : 'Test failed' ?></strong>
+        <p><?= htmlspecialchars($actionResult['message']) ?></p>
+    </section>
+    <?php endif; ?>
+    <div class="ac-split ac-smtp-layout">
+        <section class="uw-directory" aria-labelledby="smtpConfigTitle">
+            <div class="uw-directory-head"><div><h2 id="smtpConfigTitle">Configuration</h2><p>Mail transport, sender, and server requirements.</p></div></div>
+            <div class="ac-panel-body">
+                <dl class="ac-facts ac-diagnostics">
+                    <?php foreach ($diagnostics as [$label,$value]): ?>
+                    <div><dt><?= htmlspecialchars($label) ?></dt><dd><?= htmlspecialchars($value) ?></dd></div>
+                    <?php endforeach; ?>
+                </dl>
+            </div>
+        </section>
+        <section class="uw-directory" aria-labelledby="smtpTestTitle">
+            <div class="uw-directory-head"><div><h2 id="smtpTestTitle">Delivery tests</h2><p>Check setup or send a message to the configured sender.</p></div></div>
+            <form method="post" class="ac-panel-body ac-smtp-tests">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+                <div class="ac-test-option">
+                    <span class="uw-avatar"><i class="fas fa-plug" aria-hidden="true"></i></span>
+                    <div><h3>Check transport</h3><p>Checks the current setup. This action sends no email.</p>
+                        <button type="submit" name="action" value="test_connection" class="uw-reset">Check transport</button></div>
+                </div>
+                <div class="ac-test-option">
+                    <span class="uw-avatar"><i class="fas fa-paper-plane" aria-hidden="true"></i></span>
+                    <div><h3>Send test email</h3><p><?= $mailFrom !== '' ? 'Recipient: ' . htmlspecialchars($mailFrom) : 'Configure a sender address to run this test.' ?></p>
+                        <button type="submit" name="action" value="test_send" class="btn btn-primary" <?= $configured && $mailFrom !== '' ? '' : 'disabled' ?>>Send test email</button></div>
+                </div>
+            </form>
+        </section>
+    </div>
+</div>
 </main>
-<?php include '../includes/footer.php'; ?>
+<?php require __DIR__ . '/../includes/footer.php'; ?>

@@ -262,8 +262,11 @@ var LANE_STEPS = [
               meta: 'Joining as a regular student.',
               value: 'student' },
             { tone: 'priority', title: 'Priority',
-              meta: 'PWD · Senior citizen · Pregnant · Parent',
-              value: 'priority' }
+              meta: 'PWD · Senior citizen · Pregnant',
+              value: 'priority' },
+            { tone: 'priority', title: 'Parent / Guardian',
+              meta: 'Present a valid ID to the registrar.',
+              value: 'parent' }
         ]
     }
 ];
@@ -309,7 +312,8 @@ function renderLaneStep() {
     back.classList.toggle('is-cancel', laneStep === 0);
 }
 
-function pickLane(value) {
+async function pickLane(value) {
+    if (document.querySelector('.vision-dialog[open]')) return;
     var cfg = LANE_STEPS[laneStep];
     laneChoice[cfg.key] = value;
 
@@ -318,7 +322,16 @@ function pickLane(value) {
         renderLaneStep();
         return;
     }
-    submitJoin(pendingUid);
+    const uid = pendingUid;
+    const isParent = value === 'parent';
+    if (isParent && !(await window.confirmKioskParent())) return;
+    if (!isParent && window.verifyKioskFace && !(await window.verifyKioskFace(uid))) {
+        if (pendingUid === uid) laneCancel();
+        return;
+    }
+    if (pendingUid !== uid) return;
+    if (isParent) laneChoice.priority_group = 'priority';
+    submitJoin(uid, isParent);
 }
 
 function laneCancel() {
@@ -470,7 +483,7 @@ function showLanePicker(uid) {
     show('pick');
 }
 
-function submitJoin(uid) {
+function submitJoin(uid, isParent) {
     if (!uid || submitting) return;
     submitting = true;
     if (window.KioskUI) { show('result'); window.KioskUI.busy(); }
@@ -481,9 +494,11 @@ function submitJoin(uid) {
         body: JSON.stringify({
             card_uid: uid,
             txn_type: laneChoice.txn_type || 'service',
-            priority_group: laneChoice.priority_group || 'student'
+            priority_group: laneChoice.priority_group || 'student',
+            parent_id_check: Boolean(isParent)
         })
     }).then(function (d) {
+        if (isParent && d.data) d.data.parent_id_check = true;
         renderResult(d);
         returnToTap(d.success || d.code === 'cooldown' ? 7000 : 4500);
     }).catch(function (e) {
@@ -1102,7 +1117,8 @@ function render(data) {
                     document.getElementById('nsEmpty').style.display = 'none';
                     document.getElementById('nsContent').style.display = 'block';
                     document.getElementById('nsNumber').textContent = d.serving.display_number;
-                    document.getElementById('nsName').textContent = d.serving.student_name;
+                    document.getElementById('nsName').textContent = d.serving.student_name
+                        + (d.serving.parent_id_check ? ' · Ask for parent / guardian ID' : '');
                     document.getElementById('nsNumber2').textContent = d.serving.student_number || '—';
                     document.getElementById('nsCourse').textContent = d.serving.course || '—';
                     document.getElementById('nsElapsed').textContent = d.serving.called_at
@@ -1136,6 +1152,7 @@ function render(data) {
                             '<td><strong>' + esc(w.display_number) + '</strong></td>' +
                             '<td><div class="student-info"><div class="student-avatar blue">' + esc((w.student_name || '?').charAt(0).toUpperCase()) + '</div><div><div class="student-name">' + esc(w.student_name) + '</div></div></div></td>' +
                             '<td>' + laneChip(w.txn_type, w.priority_group) +
+                                (w.parent_id_check ? '<br><small>Parent / Guardian · Valid ID required</small>' : '') +
                               (w.window ? ' <span style="font-size:11px;color:#94a3b8;">W' + w.window + '</span>' : '') + '</td>' +
                             '<td style="font-size:13px;">' + esc(w.student_number || '—') + '</td>' +
                             '<td style="font-size:13px;color:#64748b;">' + esc(w.course || '—') + '</td>' +

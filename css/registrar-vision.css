@@ -1,0 +1,38 @@
+.vision-dialog {
+    width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
+    padding: clamp(1rem, 4vw, 2rem); border: 1px solid #b9d5ff; border-radius: 18px;
+    background: #f7fbff; color: #102b59; box-sizing: border-box;
+    font: 1rem/1.5 Inter, system-ui, sans-serif;
+}
+.vision-dialog::backdrop { background: #112e55b8; }
+.vision-dialog h2 { margin: 0 0 .6rem; font-size: clamp(1.4rem, 4vw, 1.9rem); }
+.vision-dialog p { margin: .5rem 0 1rem; }
+.vision-dialog video { width: 100%; max-height: 44vh; border-radius: 12px; background: #10213b; }
+.vision-actions { display: flex; flex-wrap: wrap; gap: .65rem; margin-top: 1rem; }
+.vision-actions button, .vision-control {
+    padding: .65rem 1rem; min-height: 44px; border-radius: 9px; font: 600 .95rem Inter, system-ui, sans-serif;
+    border: 1px solid #799fd3; background: white; color: #153567; cursor: pointer;
+}
+.vision-actions [data-primary] { color: white; border-color: #1354c9; background: #1354c9; }
+.vision-actions button:focus-visible, .vision-control:focus-visible { outline: 3px solid #2582ea; outline-offset: 3px; }
+.vision-actions button:disabled { opacity: .65; cursor: wait; }
+.vision-cover { max-width: none; max-height: none; margin: 0; inset: 0; width: 100vw; height: 100dvh;
+    border: 0; border-radius: 0; background: #0b2248; color: #fff; }
+.vision-cover[open] { display: grid; place-items: center; text-align: center; }
+.vision-cover .vision-actions { justify-content: center; }
+.vision-cover::backdrop { background: #0b2248; }
+.vision-upload { margin: 1rem 0; padding: .85rem; background: #f2f7ff; border: 1px solid #d2e2fa; border-radius: 10px; }
+.vision-upload small, .vision-upload output { display: block; margin: .35rem 0; }
+.vision-upload img { width: 76px; height: 76px; object-fit: contain; border-radius: 6px; }
+.vision-guard { position: fixed; z-index: 1050; right: 1rem; bottom: 1rem; display: flex; flex-wrap: wrap;
+    align-items: center; gap: .5rem; padding: .4rem; max-width: calc(100vw - 2rem); background: #f7fbff;
+    border: 1px solid #b9d5ff; border-radius: 11px; color: #102b59; font: .83rem Inter, sans-serif; }
+.vision-guard [role=status] { padding: 0 .4rem; }
+.vision-incidents { display: grid; gap: .8rem; }
+.vision-incident { padding: 1rem; border-radius: 12px; border: 1px solid #d2e2fa; background: white; }
+.vision-incident h2 { font-size: 1.1rem; }
+
+
+/* Hide the page before the dialog opens, including on a reload while locked. */
+body[data-vision-locked] { background: #0b2248; }
+body[data-vision-locked] > :not(#visionCover) { visibility: hidden; }

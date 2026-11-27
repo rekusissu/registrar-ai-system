@@ -495,8 +495,11 @@ try {
                 ]);
                 exit;
             }
+            $liftReason=trim((string)($input['reason']??''));
+            if ($liftReason==='' || mb_strlen($liftReason)>160) {echo json_encode(['success'=>false,'message'=>'Enter a reason for lifting the hold (up to 160 characters).']);exit;}
             $was = $current['blocked_reason'];
             doc_set_registrar_hold((int) $id, '', $_SESSION['user_id'] ?? null);
+            $db->insert('document_request_events',['request_id'=>$id,'status'=>$current['document_status'],'note'=>'Hold lifted — '.$liftReason,'created_by'=>$_SESSION['user_id'],'created_at'=>date('Y-m-d H:i:s')]);
             echo json_encode([
                 'success' => true,
                 'message' => 'Hold lifted. This request is back on your queue.',
@@ -570,6 +573,9 @@ try {
                 echo json_encode(['success' => false, 'message' => 'Document request not found.']);
                 exit;
             }
+            if (in_array($req['document_status'], ['Ready','Claimed','Rejected','Cancelled','Shipped'], true)) {
+                echo json_encode(['success'=>false,'message'=>'Payment evidence cannot be changed after the request is finalized or ready for collection.']); exit;
+            }
             if ($v2Action !== 'reset_receipt' && doc_review_pending($req)) {
                 echo json_encode(['success'=>false,'message'=>'Review and approve requirements before confirming payment.']); exit;
             }
@@ -639,13 +645,19 @@ try {
                     echo json_encode(['success' => false, 'message' => 'There is no receipt sign-off to undo.']);
                     exit;
                 }
+                $resetReason = trim((string)($input['reason'] ?? ''));
+                if ($resetReason === '' || mb_strlen($resetReason)>200) {
+                    echo json_encode(['success'=>false,'message'=>'Enter a reason for resetting verification (up to 200 characters).']); exit;
+                }
                 $what = !empty($req['payment_receipt_verified_at']) ? 'confirmation' : 'waiver';
                 $data = ['payment_receipt_verified_at' => null,
                          'payment_receipt_verified_by' => null,
                          'payment_receipt_waived_at'    => null,
                          'payment_receipt_waived_by'    => null,
                          'payment_receipt_waived_reason' => null];
-                $note = 'GCash receipt ' . $what . ' withdrawn';
+                $note = mb_substr('Receipt ' . $what . ' withdrawn — ' . $resetReason, 0, 250);
+                $data['paid_at'] = null;
+                $data['document_status'] = 'Awaiting_Payment';
                 $clearWaiver = [];
             }
 
@@ -767,6 +779,10 @@ try {
                         echo json_encode(['success' => false, 'message' => 'A release date must be set by the registrar.']);
                         exit;
                     }
+                    $parsedRelease = DateTime::createFromFormat('!Y-m-d', $releaseDate);
+                    if (!$parsedRelease || $parsedRelease->format('Y-m-d') !== $releaseDate || mb_strlen($approvalReason)>500) {
+                        echo json_encode(['success'=>false,'message'=>'Enter a valid collection date and instructions up to 500 characters.']); exit;
+                    }
                     $newStatus = 'Ready'; $legacy = 'approved';
                     $note = 'Signed and ready for collection (' . $releaseDate . ') — ' . $approvalReason;
                     break;
@@ -792,10 +808,20 @@ try {
                         echo json_encode(['success' => false, 'message' => 'Only requests marked ready can be claimed.']);
                         exit;
                     }
+                    $collectorType = (string)($input['collector_type'] ?? 'self');
+                    $collectorName = trim((string)($input['collector_name'] ?? ''));
+                    $collectorEvidence = trim((string)($input['collection_evidence'] ?? ''));
+                    $copies = (int)($input['copies_received'] ?? ($req['quantity'] ?? 1));
+                    if (empty($input['identity_confirmed']) || !in_array($collectorType,['self','representative'],true)
+                        || $copies !== (int)($req['quantity']??1)
+                        || ($collectorType==='representative' && ($collectorName==='' || $collectorEvidence===''))
+                        || mb_strlen($collectorName)>80 || mb_strlen($collectorEvidence)>100) {
+                        echo json_encode(['success'=>false,'message'=>'Confirm identity, all copies and the representative authorization when applicable.']); exit;
+                    }
                     $receipt = trim($input['official_receipt'] ?? '');
                     $newStatus = 'Claimed'; $legacy = 'released';
-                    $note = 'Claimed by the student'
-                          . ($receipt !== '' ? ' — OR ' . $receipt : '');
+                    $note = mb_substr(($collectorType==='representative' ? 'Collected by representative '.$collectorName.'; '.$collectorEvidence : 'Collected by the student')
+                          . '; '.$copies.' copies; identity checked' . ($receipt !== '' ? ' — OR '.$receipt : ''),0,250);
                     break;
             }
 
@@ -902,7 +928,7 @@ try {
             // Every request is collected at the counter, so the gate is
             // just the action: send the pickup note when a document is
             // signed.
-            if ($v2Action === 'ready') {
+            if ($v2Action === 'ready' && !empty($input['notify_pickup'])) {
                 require_once __DIR__ . '/../shared/mail_client.php';
                 $pickup = ['sent' => 0, 'failed' => 0, 'recipients' => [], 'errors' => [], 'message' => 'Mail module unavailable.'];
                 try {

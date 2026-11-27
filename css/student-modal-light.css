@@ -1,0 +1,44 @@
+/* Match Add, View and Edit to the approved Receive Student visual language. */
+:is(#addModal,#viewModal,#editModal) .student-tech{background:#f5f8ff;border:1px solid #bdd4ff;border-radius:18px;color:#0b1b4c}
+:is(#addModal,#viewModal,#editModal) .sm-header{background:#fafcff!important;color:#0b1b4c!important;border-bottom:1px solid #e2eaf7!important;min-height:110px;padding:20px 26px!important}
+:is(#addModal,#viewModal,#editModal) .sm-header:before,:is(#addModal,#viewModal,#editModal) .sm-header:after{display:none!important}
+:is(#addModal,#viewModal,#editModal) .sm-brand{gap:23px;min-width:0}
+:is(#addModal,#viewModal,#editModal) .sm-brand>i{width:60px;height:60px;flex-shrink:0;display:flex;align-items:center;justify-content:center;margin:0;padding:0;line-height:1;border:0;border-radius:16px;background:linear-gradient(135deg,#0767e6,#0045c2);color:white;font-size:28px}
+:is(#addModal,#viewModal,#editModal) .sm-brand>div{border-left:1px solid #c5d8fa;padding-left:23px;min-width:0}
+:is(#addModal,#viewModal,#editModal) .sm-kicker{font-size:12px;color:#172554;letter-spacing:.3px}
+:is(#addModal,#viewModal,#editModal) .sm-header h2{font-size:28px;color:#0b1b4c!important;line-height:1.2;margin:4px 0}
+:is(#addModal,#viewModal,#editModal) .sm-header p{font-size:12px;color:#536587!important;line-height:1.5}
+:is(#addModal,#viewModal,#editModal) .sm-close{color:#0b1b4c;background:none;border:0;border-left:1px solid #bdd4ff;border-radius:0;width:44px;height:42px;padding-left:15px;font-size:24px;flex-shrink:0}
+:is(#addModal,#viewModal,#editModal) .sm-header-actions .btn{background:white;color:#0755d9;border:1px solid #2563eb;border-radius:11px}
+:is(#addModal,#editModal) :is(.sm-form-shell,.sm-edit-shell){padding:16px;gap:14px;background:#f5f8ff;min-height:0}
+:is(#addModal,#editModal) .sm-nav{background:linear-gradient(120deg,#fff,#f0f6ff);border:1px solid #bdd4ff;border-radius:16px;padding:18px 12px;min-height:0;overflow:auto}
+:is(#addModal,#editModal) .sm-nav h3{font-size:13px;letter-spacing:0;color:#0b1b4c;margin:0 8px 16px}
+:is(#addModal,#editModal) .sm-nav-item{border-radius:10px;font-size:12px;color:#36547c;min-height:44px;gap:10px;padding:10px}
+:is(#addModal,#editModal) .sm-nav-item span{width:25px;height:25px;display:grid;place-items:center;border:1px solid #b8d1fb;background:#f8fbff;border-radius:50%;flex-shrink:0;color:#0755d9;font-size:11px}
+:is(#addModal,#editModal) .sm-nav-item.is-active{background:#dcefff;border-color:#bdd4ff;box-shadow:none;color:#064abb}
+:is(#addModal,#editModal) .sm-nav-item.is-active span{background:#0755d9;border-color:#0755d9;color:white}
+:is(#addModal,#editModal) .sm-main{border:1px solid #bdd4ff;border-radius:16px;padding:20px;background:#fff}
+:is(#addModal,#editModal) .sm-section-title{color:#0755d9;font-size:13px;letter-spacing:0}
+:is(#addModal,#editModal) .sm-help{color:#52688d}
+:is(#addModal,#editModal) .form-group label{font-size:12px;color:#36547c}
+:is(#addModal,#editModal) :is(.form-control,.bcp-select-trigger){border:1px solid #bdcee8;border-radius:9px;background:#fff;color:#10265c;min-height:41px;font-size:12px}
+:is(#addModal,#editModal) .sm-guidance{border:0;border-radius:11px;background:#dcefff;color:#36547c}
+#editModal .sm-edit-identity{background:#edf5ff;border-bottom:1px solid #dce7f7;padding:12px 24px}
+#editModal .sm-change-review{border:1px solid #bdd4ff;border-radius:16px;background:linear-gradient(120deg,#fff,#edf5ff);padding:18px;min-width:0}
+#editModal .sm-change-review h3{font-size:17px}#editModal .sm-change>div{background:#e0f2ff;border-radius:9px}#editModal .sm-change{border-color:#d1e0f4}
+#viewModal .sm-view-shell{background:#f5f8ff;gap:16px;padding:16px}
+#viewModal .sm-view-identity{background:linear-gradient(135deg,#fff,#eaf3ff)!important;border:1px solid #bdd4ff;border-radius:16px;padding:20px}
+#viewModal .sm-view-main{background:#fff;border:1px solid #bdd4ff;border-radius:16px;overflow:hidden;min-height:0}
+#viewModal .sm-view-tabs{background:#edf5ff;border:1px solid #bdd4ff;border-radius:12px;margin:14px;overflow:hidden}
+#viewModal .sm-view-tabs button{color:#173b76;background:transparent;border:0!important;padding:12px!important;font-size:13px}
+#viewModal .sm-view-tabs button.active{background:#0755d9!important;color:white!important;border-radius:9px}
+#viewModal .vs-id-name{color:#0b1b4c}#viewModal .vs-id-num{color:#36547c}#viewModal .vs-group>h4{color:#0755d9}
+:is(#addModal,#viewModal,#editModal) .sm-footer{background:#fafcff;border-top:1px solid #dce7f7;min-height:76px;padding:16px 24px!important;gap:12px}
+:is(#addModal,#viewModal,#editModal) .sm-footnote{font-size:12px;color:#36547c}
+:is(#addModal,#viewModal,#editModal) .sm-footnote i{font-size:19px;color:#0755d9}
+:is(#addModal,#viewModal,#editModal) .btn{border-radius:11px;padding:11px 18px;min-height:42px;font-size:12px}
+:is(#addModal,#viewModal,#editModal) .btn-secondary{background:#f8fbff;color:#0755d9;border:1px solid #b8cff3;box-shadow:none}
+:is(#addModal,#viewModal,#editModal) .btn-primary{background:linear-gradient(110deg,#0071f6,#003ee1);color:#fff}
+:is(#addModal,#viewModal,#editModal) :is(button,input,select,textarea):focus-visible{outline:2px solid #168bff;outline-offset:2px}
+@media(max-width:850px){#editModal .sm-edit-shell{grid-template-columns:145px minmax(0,1fr)}#editModal .sm-change-review{grid-column:1/-1;max-height:160px;overflow:auto}#viewModal .sm-view-shell{grid-template-columns:200px minmax(0,1fr)}}
+@media(max-width:600px){:is(#addModal,#viewModal,#editModal) .sm-header{padding:15px!important;min-height:95px}:is(#addModal,#viewModal,#editModal) .sm-brand{gap:12px}:is(#addModal,#viewModal,#editModal) .sm-brand>i{width:40px;height:44px;font-size:21px}:is(#addModal,#viewModal,#editModal) .sm-brand>div{padding-left:12px}:is(#addModal,#viewModal,#editModal) .sm-header h2{font-size:21px}:is(#addModal,#viewModal,#editModal) .sm-kicker{font-size:9px}:is(#addModal,#viewModal,#editModal) .sm-header p{font-size:10px}:is(#addModal,#editModal) :is(.sm-form-shell,.sm-edit-shell){display:flex;flex-direction:column;padding:9px;gap:9px}:is(#addModal,#editModal) .sm-nav{display:flex;flex-direction:row;flex-shrink:0;overflow-x:auto;padding:5px}:is(#addModal,#editModal) .sm-nav-item{font-size:10px;padding:7px;gap:4px}:is(#addModal,#editModal) .sm-main{flex:1;min-height:0;padding:14px}#viewModal .sm-view-shell{display:flex;flex-direction:column;padding:9px;overflow:auto}#viewModal .sm-view-identity{flex-shrink:0}#viewModal .sm-view-main{min-height:300px;overflow:visible;flex-shrink:0}:is(#addModal,#viewModal,#editModal) .sm-footer{padding:12px!important;flex-wrap:wrap}:is(#addModal,#viewModal,#editModal) .sm-footnote{font-size:10px}}

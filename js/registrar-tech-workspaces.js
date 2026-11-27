@@ -2,13 +2,13 @@
 (()=>{'use strict';
  const page=location.pathname.split('/').pop();
  const pages={'contact-log.php':['Contact records','Contact & Attempt Log','phone-volume'],'guardians.php':['Contact records','Guardians & Contacts','address-book'],'file-storage.php':['Document center','Digital File Storage','folder-open'],'status-tracker.php':['Student standing','Status Tracker','user-check'],'academic-history.php':['Academic records','Academic History','graduation-cap'],'export-history.php':['Account transparency','Export History','file-shield'],'settings.php':['Account security','Account Settings','user-gear'],'program-assignments.php':['Access management','Program Assignments','diagram-project'],'users.php':['System accounts','Users','users-gear'],'smtp-status.php':['Delivery diagnostics','Email Delivery','envelope-circle-check'],'audit-logs.php':['System accountability','Audit Logs','shield-halved']};
- if(!pages[page])return;
+ if(!pages[page] || document.querySelector('#staffDirectory, #auditWorkspace, [data-account-workspace]'))return;
  const $=id=>document.getElementById(id),make=(tag,cls,html='')=>{const n=document.createElement(tag);n.className=cls;n.innerHTML=html;return n;};let seq=0;
  function init(){document.body.classList.add('tech-workspace');document.body.dataset.techModule=page.replace('.php','');const link=document.createElement('link');link.rel='stylesheet';link.href=new URL('../css/registrar-tech-workspaces.css',document.currentScript?.src||document.querySelector('script[src*="registrar-tech-workspaces.js"]').src).href+'?v='+document.querySelector('script[src*="registrar-tech-workspaces.js"]').dataset.cssVersion;document.head.append(link);
  const [eyebrow,title,icon]=pages[page];
  const main=document.querySelector('main .dashboard-container')||document.querySelector('main');
  const h1=main?.querySelector('h1');let hero=h1?.closest('header');if(!hero&&h1)hero=h1.parentElement;
- if(hero){hero.querySelectorAll('.gdn-kicker,.storage-kicker,.st-kicker').forEach(n=>n.hidden=true);hero.classList.add('tw-page-hero');if(!hero.querySelector('.tw-page-kicker'))hero.prepend(make('div','tw-page-kicker',`<i class="fas fa-${icon}" aria-hidden="true"></i> ${eyebrow}`));}
+ if(hero){hero.querySelectorAll('.gdn-kicker,.storage-kicker,.st-kicker,.page-kicker').forEach(n=>n.hidden=true);hero.classList.add('tw-page-hero');if(!hero.querySelector('.tw-page-kicker'))hero.prepend(make('div','tw-page-kicker',`<i class="fas fa-${icon}" aria-hidden="true"></i> ${eyebrow}`));}
  if(main)main.classList.add('tw-page-content');
  document.querySelectorAll('.modal-overlay:not(#confirmActionModal),.aw-modal,.st-modal-overlay').forEach(modal=>enhanceModal(modal));
  if(page==='guardians.php')contacts();if(page==='file-storage.php'){upload();quality();qualityQueue();}if(page==='status-tracker.php')standing();if(page==='academic-history.php')academic();if(page==='program-assignments.php')assignments();

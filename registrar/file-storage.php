@@ -349,6 +349,10 @@ include '../includes/sidebar.php';
                                         <?php endif; ?>
                                     </div>
                                     <div class="action-group">
+                                        <?php if (!$fileGone && $f['doc_type'] === 'photo' && in_array($ext, ['jpg', 'jpeg', 'png'], true)
+                                            && in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true)): ?>
+                                            <button type="button" class="action-btn" data-vision-approve="<?= (int) $f['id'] ?>" title="Approve as kiosk ID photo"><i class="fas fa-id-card"></i><span>Approve ID photo</span></button>
+                                        <?php endif; ?>
                                         <?php $av = (int)($f['ai_valid'] ?? -1); ?>
                                         <?php if ($av === 1): ?>
                                             <span class="action-btn" style="color:#16a34a;cursor:default;" title="AI Valid: <?= htmlspecialchars($f['ai_validation_note'] ?? 'Verified') ?>"><i class="fas fa-circle-check"></i></span>
@@ -824,5 +828,6 @@ function aiValidate(el) {
     });
 }
 </script>
+<script defer src="../js/registrar-vision.js?v=<?= filemtime(__DIR__ . '/../js/registrar-vision.js') ?>"></script>
 
 <?php include '../includes/footer.php'; ?>

@@ -1,0 +1,143 @@
+/* Users directory */
+.dashboard-container.uw-workspace {
+    --uw-ink: #10284e;
+    --uw-muted: #4c6384;
+    --uw-blue: #085ad2;
+    --uw-border: #c9dcf4;
+    color: var(--uw-ink);
+    display: grid;
+    gap: 16px;
+    min-width: 0;
+}
+.uw-workspace [hidden] { display: none !important; }
+.uw-hero {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 22px;
+    overflow: hidden;
+    border: 1px solid #accbf3;
+    border-radius: 17px;
+    background: linear-gradient(105deg, #fcfdff 30%, #e7f2ff);
+    box-shadow: 0 9px 22px #1239730e;
+}
+.uw-hero::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 42%;
+    z-index: -1;
+    background: repeating-linear-gradient(137deg, #72aff333 0 1px, transparent 1px 15px);
+    mask-image: linear-gradient(90deg, transparent, #000);
+}
+.uw-emblem { display: grid; place-items: center; flex: none; }
+.uw-emblem {
+    width: 57px;
+    height: 57px;
+    border-radius: 15px;
+    background: linear-gradient(145deg, #1679ee, #0a42b6);
+    color: #fff;
+    font-size: 24px;
+    box-shadow: 0 5px 14px #1d5dce35;
+}
+.uw-title { flex: 1; min-width: 0; border-left: 1px solid #b7cff1; padding-left: 15px; }
+.uw-title > span { color: #175ba7; font-size: 10px; font-weight: 800; letter-spacing: .09em; }
+.uw-title h1 { color: var(--uw-ink); font-size: clamp(25px, 3vw, 36px); line-height: 1.07; margin: 3px 0 6px; }
+.uw-title p, .uw-directory-head p { color: var(--uw-muted); font-size: 13px; margin: 0; }
+.uw-workspace .uw-add { min-height: 44px; flex: none; white-space: nowrap; }
+.uw-metrics { margin: 0; }
+.uw-metrics .stu-metric {
+    display: block;
+    min-width: 0;
+    border: 0;
+    border-right: 1px solid #e2e8f0;
+    background: #fff;
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+}
+.uw-metrics .stu-metric:last-child { border-right: 0; }
+.uw-metrics .stu-metric:hover:not(:disabled) { background: #f7fbff; }
+.uw-metrics .stu-metric[aria-pressed="true"] { background: #eff6ff; }
+.uw-metrics .stu-metric:focus-visible { outline-offset: -4px; }
+.uw-metrics .stu-metric:disabled { cursor: default; }
+.uw-metrics .stu-metric-label, .uw-metrics .stu-metric-value { display: block; }
+@media (min-width: 481px) and (max-width: 992px) {
+    .uw-metrics .stu-metric:nth-child(2n) { border-right: 0; }
+    .uw-metrics .stu-metric:nth-child(-n+2) { border-bottom: 1px solid #e2e8f0; }
+}
+@media (max-width: 480px) {
+    .uw-metrics .stu-metric:nth-child(n) { border-right: 0; border-bottom: 1px solid #e2e8f0; }
+    .uw-metrics .stu-metric:last-child { border-bottom: 0; }
+}
+.uw-directory { border: 1px solid var(--uw-border); border-radius: 15px; overflow: hidden; background: #fff; box-shadow: 0 6px 20px #1539660e; }
+.uw-directory-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 16px; }
+.uw-directory-head h2 { color: var(--uw-ink); margin: 0 0 4px; font-size: 19px; }
+.uw-result-count { flex: none; padding: 6px 10px; border-radius: 8px; background: #eaf3ff; color: #204979; font-size: 12px; }
+.uw-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(145px, 215px) auto; gap: 9px; align-items: end; padding: 11px 16px 14px; border-top: 1px solid #e1ebf9; background: #f7faff; }
+.uw-filters label { display: block; margin-bottom: 5px; color: var(--uw-ink); font-size: 12px; font-weight: 650; }
+.uw-search > div { position: relative; }
+.uw-search i { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: #53739b; pointer-events: none; }
+.uw-workspace .uw-search input { padding-left: 35px; }
+.uw-filters .form-control { width: 100%; height: 43px; min-width: 0; color: var(--uw-ink); background-color: #fff; border: 1px solid #b6ceed; border-radius: 8px; font-size: 13px; }
+.uw-reset { min-height: 43px; padding: 7px 10px; border-radius: 8px; border: 1px solid #bfd5f0; background: #fff; color: #174b9d; font-family: inherit; font-size: 12px; font-weight: 650; cursor: pointer; }
+.uw-reset:disabled { color: #68768e; background: #f1f4fa; cursor: default; }
+.uw-workspace :is(button, input, select, [tabindex]):focus-visible { outline: 2px solid #1464da; outline-offset: 2px; }
+.uw-table-wrap { overflow: auto; }
+.uw-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.uw-table thead { background: #eaf3ff; }
+.uw-table :is(th, td) { padding: 10px 9px; vertical-align: middle; text-align: left; }
+.uw-table :is(th, td):first-child { padding-left: 16px; }
+.uw-table :is(th, td):last-child { padding-right: 16px; }
+.uw-table thead th { color: #315378; font-size: 11px; letter-spacing: .045em; text-transform: uppercase; border-block: 1px solid #ccdef4; }
+.uw-table tbody tr + tr { border-top: 1px solid #e1ebf8; }
+.uw-table tbody tr:hover { background: #f8fbff; }
+.uw-account { display: flex; gap: 9px; align-items: center; min-width: 0; }
+.uw-account > div { min-width: 0; overflow-wrap: anywhere; }
+.uw-account strong, .uw-date strong { font-weight: 650; }
+.uw-account small, .uw-date small { display: block; color: var(--uw-muted); font-size: 11px; line-height: 1.35; font-weight: 400; margin-top: 3px; }
+.uw-avatar { width: 36px; height: 36px; display: grid; place-items: center; flex: none; background: #e3efff; border: 1px solid #c0d8fa; color: #104caa; border-radius: 10px; font-size: 12px; font-weight: 800; }
+.uw-self, .uw-role-chip, .uw-badge { display: inline-block; border-radius: 6px; padding: 4px 7px; color: #27547e; background: #edf4ff; font-size: 11px; font-weight: 650; line-height: 1.2; }
+.uw-self { margin-left: 2px; padding: 2px 5px; }
+.uw-role-chip[data-role$="admin"] { color: #5d40a0; background: #f0eafd; }
+.uw-role-chip[data-role="staff"] { color: #15549c; background: #eaf2ff; }
+.uw-badge { white-space: nowrap; }
+.uw-badge i { font-size: 9px; }
+.uw-badge.is-active { color: #13704a; background: #e8f8ed; }
+.uw-badge.is-disabled { color: #536582; background: #edf0f5; }
+.uw-badge.is-missing { color: #815115; background: #fff1d9; }
+.uw-date { font-size: 11px; line-height: 1.35; }
+.uw-actions { display: flex; gap: 4px; min-width: 110px; }
+.uw-actions button { display: grid; place-items: center; border: 1px solid #cfe0f5; border-radius: 7px; width: 35px; height: 36px; background: #f5f9ff; color: #1658ad; cursor: pointer; }
+.uw-actions button:hover, .uw-reset:hover:not(:disabled) { background: #e5f0ff; }
+.uw-actions button[data-user-action="disable"] { color: #9c2d36; }
+.uw-actions button[data-user-action="enable"] { color: #14724b; }
+.uw-actions > span { font-size: 11px; color: var(--uw-muted); }
+.uw-empty { display: grid; justify-items: center; gap: 8px; padding: 30px 16px; text-align: center; color: var(--uw-ink); }
+.uw-empty > i { color: #2870bf; font-size: 23px; }
+.uw-empty p { margin: 0 0 3px; color: var(--uw-muted); font-size: 13px; }
+@media (max-width: 980px) {
+    .uw-table { min-width: 635px; }
+}
+@media (max-width: 600px) {
+    .uw-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px; padding: 13px; }
+    .uw-emblem { width: 41px; height: 41px; font-size: 18px; }
+    .uw-title { padding-left: 8px; }
+    .uw-title p { font-size: 12px; }
+    .uw-workspace .uw-add { grid-column: 2; justify-self: start; }
+    .uw-directory-head { flex-wrap: wrap; }
+    .uw-filters { grid-template-columns: minmax(0, 1fr) auto; }
+    .uw-search { grid-column: 1 / -1; }
+    .uw-table { min-width: 0; }
+    .uw-table thead { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .uw-table, .uw-table tbody { display: block; }
+    .uw-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; padding: 12px 16px; }
+    .uw-table tbody :is(th, td) { padding: 0; min-width: 0; }
+    .uw-table tbody :is(th, td):first-child { padding-left: 0; }
+    .uw-table tbody :is(th, td):last-child { padding-right: 0; }
+    .uw-table tbody th { grid-column: 1 / -1; }
+    .uw-table tbody td:last-child { grid-column: 1 / -1; padding-top: 3px; }
+    .uw-actions button { width: 44px; height: 44px; }
+}

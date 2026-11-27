@@ -13,6 +13,9 @@ composer.phar.old
 # Environment / secrets
 .env
 *.local
+.env.*
+!.env.example
+storage/registrar-vision-secret.json
 
 # Runtime / user-generated data (mounted as volumes or gitignored)
 logs
@@ -24,6 +27,7 @@ brain
 # Deployment scripts / config — not needed in the app image
 deploy
 backups
+work
 
 # Agent/skill tooling
 .cline

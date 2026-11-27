@@ -20,9 +20,6 @@ include __DIR__ . '/includes/sidebar.php';
 ?>
 <main class="dashboard-main" id="mainContent">
  <div class="overview">
-  <header class="ov-topbar">
-   <div><p class="ov-eyebrow">WORKSPACE / REGISTRAR</p><h1>Dashboard</h1></div>
-  </header>
   <section class="ov-welcome" aria-labelledby="welcomeTitle">
    <div class="ov-welcome-copy"><span class="ov-small-label">OFFICE OF THE REGISTRAR</span><h2 id="welcomeTitle">Welcome back, <?= e($firstName) ?>.</h2><p>Student records, document requests, and daily operations.<br>Everything you need to keep things moving.</p></div>
    <img src="assets/dashboard/campus-photo.webp" width="1760" height="896" alt="" class="ov-campus" fetchpriority="low">

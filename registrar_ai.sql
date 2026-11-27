@@ -1,6 +1,7 @@
--- BCP Registrar: consolidated deployment database, 2026-11-13.
+-- BCP Registrar: consolidated deployment database, 2026-11-27.
 -- FRESH INSTALL / REPLACE ONLY: drops and recreates the listed application tables.
--- Existing hosted records: use migrations/deployment_upgrade_20261113.sql instead.
+-- Existing hosted records: apply the relevant additive migrations listed in docs/registrar-vision-pilot.md.
+-- For installations older than November 13, apply migrations/deployment_upgrade_20261113.sql first.
 -- Keeps only the requested owner account as super_admin; its existing password hash is preserved.
 -- Includes document catalog, departments and requirement definitions. No demo users/students,
 -- grades, requests, files, queue activity, login tokens, caches or operational audit history.
@@ -93,7 +94,7 @@ CREATE TABLE `ai_cache` (
 DROP TABLE IF EXISTS `audit_logs`;
 CREATE TABLE `audit_logs` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
-  `user_id` int(11) NOT NULL,
+  `user_id` int(11) DEFAULT NULL,
   `action` varchar(100) NOT NULL,
   `table_name` varchar(50) DEFAULT NULL,
   `record_id` int(11) DEFAULT NULL,
@@ -573,6 +574,17 @@ CREATE TABLE `login_attempts` (
   KEY `idx_ip_time` (`ip_address`,`attempted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS masterlist_sections;
+CREATE TABLE masterlist_sections (
+    course VARCHAR(100) NOT NULL,
+    year_level TINYINT UNSIGNED NOT NULL,
+    section VARCHAR(6) NOT NULL,
+    semester VARCHAR(10) NOT NULL,
+    school_year VARCHAR(9) NOT NULL,
+    major VARCHAR(160) NOT NULL DEFAULT '',
+    PRIMARY KEY (course, year_level, section)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TABLE IF EXISTS `mock_lalamove_orders`;
 CREATE TABLE `mock_lalamove_orders` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -686,6 +698,7 @@ CREATE TABLE `queue_tickets` (
   `purpose` enum('general','document_request','payment','enrollment') NOT NULL DEFAULT 'general',
   `document_request_id` int(11) DEFAULT NULL COMMENT 'Document request this visit relates to',
   `card_uid` varchar(50) DEFAULT NULL,
+  `parent_id_check` tinyint(1) NOT NULL DEFAULT 0,
   `joined_at` datetime NOT NULL DEFAULT current_timestamp(),
   `called_at` datetime DEFAULT NULL,
   `served_at` datetime DEFAULT NULL,
@@ -995,6 +1008,39 @@ INSERT INTO `document_type_requirements` (`id`,`catalog_id`,`code`,`label`,`hint
 -- Owner account (no plaintext password)
 INSERT INTO `users` (`id`,`email`,`password_hash`,`full_name`,`role`,`rfid_uid`,`is_active`,`created_at`,`updated_at`,`student_id`,`department_id`,`username`,`login_attempts`,`locked_until`,`password_changed_at`,`email_bounced_at`,`email_bounce_reason`) VALUES
 ('3','roldantiu89@gmail.com','$2y$10$goIPlSwZLw21GfQLYBsoxOCwqaO86NGUssooNsG4FHGOi3IbFb6aO','Roldan Tiu','super_admin',NULL,'1','2026-07-07 14:42:45','2026-11-11 18:27:25',NULL,NULL,'ADM-002','0',NULL,NULL,NULL,NULL);
+
+DROP TABLE IF EXISTS screen_privacy_incidents, student_face_references, user_identity_photos;
+CREATE TABLE IF NOT EXISTS user_identity_photos (
+    user_id INT NOT NULL PRIMARY KEY,
+    mime VARCHAR(20) NOT NULL,
+    photo MEDIUMBLOB NOT NULL,
+    face_feature TEXT NOT NULL,
+    checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS student_face_references (
+    student_id INT NOT NULL PRIMARY KEY,
+    document_id INT NOT NULL,
+    file_hash CHAR(64) NOT NULL,
+    approved_by INT NOT NULL,
+    approved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+    FOREIGN KEY (approved_by) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS screen_privacy_incidents (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    operator_id INT NOT NULL,
+    possible_staff_id INT NULL,
+    review_status VARCHAR(32) NOT NULL DEFAULT 'identity_unconfirmed',
+    snapshot MEDIUMBLOB NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX (created_at),
+    FOREIGN KEY (operator_id) REFERENCES users(id),
+    FOREIGN KEY (possible_staff_id) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 SET FOREIGN_KEY_CHECKS=@bundle_old_fk;
 COMMIT;

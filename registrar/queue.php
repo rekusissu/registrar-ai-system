@@ -24,6 +24,25 @@ $page_scripts = ['queue.js'];
 
 include '../includes/header.php';
 include '../includes/sidebar.php';
+$header_title       = 'Queue';
+$header_subtitle    = 'REGISTRAR CONSOLE';
+$header_description = 'Call tickets at the window, clear the line, and keep a record of everyone served today.';
+$header_icon        = 'fa-bullhorn';
+$header_actions     = '
+    <div class="q-window">
+        <label for="windowSelect">Window</label>
+        <select id="windowSelect">
+            <option value="1">1 &middot; Service &middot; Priority</option>
+            <option value="2">2 &middot; Service &middot; Student</option>
+            <option value="3">3 &middot; Claim &middot; Priority</option>
+            <option value="4">4 &middot; Claim &middot; Student</option>
+        </select>
+    </div>
+    <button class="btn btn-secondary" id="btnDayPanel"><i class="fas fa-sliders"></i> Queue settings</button>
+    <a href="../queue/monitor.php" target="_blank" class="btn btn-secondary"><i class="fas fa-tv"></i> Open Monitor</a>
+    <a href="../queue/kiosk.php" target="_blank" class="btn btn-secondary"><i class="fas fa-credit-card"></i> Open Kiosk</a>
+';
+
 ?>
 <style>
 /* Queue console — registrar-blue system.
@@ -163,29 +182,8 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 @media(max-width:560px){.q-head{padding:21px 18px}.q-head h1{font-size:25px}.q-head .header-actions{flex-direction:column;align-items:stretch}.q-head .btn{justify-content:center}.q-window{justify-content:center}.q-strip{grid-template-columns:1fr}.q-metric{border-right:0;border-bottom:1px solid #e2e8f0}.q-metric:last-child{border-bottom:0}.q-ticket-no{font-size:44px}.q-who-name{font-size:21px}.q-serving-actions .btn{flex:1 1 100%}}
 </style>
 <main class="dashboard-main">
+<?php include '../includes/page-header.php'; ?>
 <div class="dashboard-container">
-
-<header class="q-head">
-    <div>
-        <div class="q-kicker"><i class="fas fa-bullhorn"></i> Registrar console</div>
-        <h1>Queue</h1>
-        <p>Call tickets at the window, clear the line, and keep a record of everyone served today.</p>
-    </div>
-    <div class="header-actions">
-        <div class="q-window">
-            <label for="windowSelect">Window</label>
-            <select id="windowSelect">
-                <option value="1">1 &middot; Service &middot; Priority</option>
-                <option value="2">2 &middot; Service &middot; Student</option>
-                <option value="3">3 &middot; Claim &middot; Priority</option>
-                <option value="4">4 &middot; Claim &middot; Student</option>
-            </select>
-        </div>
-        <button class="btn btn-secondary" id="btnDayPanel"><i class="fas fa-sliders"></i> Queue settings</button>
-        <a href="../queue/monitor.php" target="_blank" class="btn btn-secondary"><i class="fas fa-tv"></i> Open Monitor</a>
-        <a href="../queue/kiosk.php" target="_blank" class="btn btn-secondary"><i class="fas fa-credit-card"></i> Open Kiosk</a>
-    </div>
-</header>
 
 <!-- Open / closed state. This is the single most consequential fact on
      the page — once it is shut nobody gets a number — so it is a banner

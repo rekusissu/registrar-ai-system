@@ -476,3 +476,28 @@
         width: 18px;
     }
 }
+
+/* ── Page Header Banner ── */
+/* Shown at the top of every page, to the right of the fixed sidebar. */
+.page-header {
+    width: calc(100% - 260px);     /* full viewport width minus the fixed sidebar */
+    margin-left: 260px;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+.page-header-banner {
+    width: 100%;
+    height: auto;
+    display: block;
+    object-fit: cover;
+    border-radius: 0;
+}
+
+/* Mobile: sidebar is hidden/overlay, banner takes full width */
+@media (max-width: 768px) {
+    .page-header {
+        width: 100%;
+        margin-left: 0;
+    }
+}

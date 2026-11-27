@@ -12,10 +12,10 @@ define('CONFIG_LOADED', true);
 // PaaS platforms often use the Laravel-style names instead, so those are
 // accepted as fallbacks: DB_DATABASE (→ DB_NAME), DB_USERNAME (→ DB_USER).
 $host = env('DB_HOST') ?: 'localhost';
-$user = env('DB_USER') ?: 'root';
+$user = env('DB_USER') ?: env('DB_USERNAME') ?: 'root';
 // Accept DB_PASSWORD (docker-compose / PaaS standard) and DB_PASS (legacy).
 $pass = env('DB_PASSWORD') ?: env('DB_PASS') ?: '';
-$db   = env('DB_NAME') ?: 'registrar_ai';
+$db   = env('DB_NAME') ?: env('DB_DATABASE') ?: 'registrar_ai';
 $port = (int)(env('DB_PORT') ?: 3306);
 $charset = env('DB_CHARSET') ?: 'utf8mb4';
 
@@ -28,21 +28,6 @@ define('DB_NAME', $db);
 define('DB_PORT', $port);
 define('DB_CHARSET', $charset);
 
-// Legacy mysqli connection ($conn) — used by seed.php and some helpers.
-// The main app uses PDO via shared/database.php, so this is optional.
-// If the mysqli extension is not installed the app still works; only
-// seed.php and any legacy code that touches $conn directly will fail.
-$conn = null;
-if (extension_loaded('mysqli')) {
-    $conn = @new mysqli($host, $user, $pass, $db, $port);
-    if ($conn->connect_error) {
-        error_log('[config.php] mysqli connect error: ' . $conn->connect_error);
-        $conn = null;
-    }
-} else {
-    error_log('[config.php] mysqli extension not loaded — PDO-only mode.');
-}
-
 // Application Configuration
 define('APP_NAME', 'BCP Registrar System');
 define('APP_VERSION', '1.0.0');
@@ -54,7 +39,7 @@ define('APP_VERSION', '1.0.0');
 // response. A security-relevant default must be the strict one.
 //
 // Override with APP_ENV in the environment for local development.
-define('APP_ENV', getenv('APP_ENV') ?: 'production');
+define('APP_ENV', env('APP_ENV') ?: 'production');
 define('APP_ROOT', dirname(__DIR__) . '/');
 
 // ── DB credential guard (fail closed on a live host) ───────────
@@ -103,6 +88,20 @@ if (APP_ENV === 'production' && PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
         header('Content-Type: text/plain');
         echo "Server configuration error: database credentials are not configured.";
         exit;
+    }
+}
+
+/* Legacy callers use mysqli. Allow the PDO callers to handle connection failure themselves. */
+$conn = null;
+if (extension_loaded('mysqli')) {
+    try {
+        $conn = @new mysqli($host, $user, $pass, $db, $port);
+        if ($conn->connect_errno) {
+            error_log('[config.php] mysqli connect error: ' . $conn->connect_error);
+            $conn = null;
+        }
+    } catch (mysqli_sql_exception $exception) {
+        error_log('[config.php] mysqli connect error: ' . $exception->getMessage());
     }
 }
 

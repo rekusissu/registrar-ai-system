@@ -71,8 +71,8 @@ $filterSection    = isset($_GET['section']) ? trim((string) $_GET['section']) : 
 //
 // Anything unrecognised falls back to the default rather than
 // rendering nothing, because a stale bookmark must not dead-end.
-$defaultView = 'explore';
-$view = (isset($_GET['view']) && in_array($_GET['view'], ['list', 'folders', 'explore'], true))
+$defaultView = 'roster';
+$view = (isset($_GET['view']) && in_array($_GET['view'], ['roster', 'list', 'folders', 'explore'], true))
     ? (string) $_GET['view']
     : $defaultView;
 
@@ -880,7 +880,9 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
         return htmlspecialchars('students.php?' . $query, ENT_QUOTES, 'UTF-8');
     };
 ?>
-<main class="main">
+<main class="main ml-roster-main">
+<?php include __DIR__ . '/masterlist-workspace.php'; ?>
+<div id="mlLegacyWorkspace" hidden>
     <header class="masterlist-header">
         <div class="masterlist-header-copy">
             <div class="masterlist-kicker"><i class="fas fa-table-list" aria-hidden="true"></i> Registrar directory</div>
@@ -1768,6 +1770,7 @@ body[data-page="masterlist"] .masterlist-table{min-width:1390px}
         </div>
     </div>
     <?php endif; ?>
+</div>
 </main>
 
 <!-- Filter Masterlist Modal -->
@@ -3506,4 +3509,7 @@ body[data-page="masterlist"] .masterlist-table tbody .ml-dropped-row:hover td,
 }
 </style>
 
+<link rel="stylesheet" href="../css/masterlist-workspace.css?v=20261121">
+<script src="../js/masterlist-workspace.js?v=20261121"></script>
+<script src="../js/masterlist-modals.js?v=20261121"></script>
 <?php include '../includes/footer.php'; ?>

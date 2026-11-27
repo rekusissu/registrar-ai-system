@@ -394,28 +394,44 @@ function validateUploadSignature(string $tmpPath, string $originalName): array
  */
 function logActivity($userId, $action, $details = null, $tableName = null, $recordId = null, $oldValues = null, $newValues = null) {
     try {
-        $db = Database::getInstance();
-        $data = [
-            'user_id'    => $userId ? intval($userId) : 0,
-            'action'     => $action,
-            'ip_address' => $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0',
-            'user_agent' => isset($_SERVER['HTTP_USER_AGENT']) ? substr($_SERVER['HTTP_USER_AGENT'], 0, 500) : null,
-            'created_at' => date('Y-m-d H:i:s'),
-        ];
-        if ($tableName !== null) $data['table_name'] = $tableName;
-        if ($recordId !== null)  $data['record_id']  = (int) $recordId;
-        if ($oldValues !== null) $data['old_values'] = json_encode($oldValues);
-        if ($newValues !== null) $data['new_values'] = json_encode($newValues);
-        // If no structured values were passed, keep backward compatibility by
-        // storing the human-readable detail into old_values (as text) so it is never lost.
-        if ($oldValues === null && $newValues === null && $details !== null) {
-            $data['old_values'] = json_encode(['details' => $details]);
-        }
-        $db->insert('audit_logs', $data);
-    } catch (Exception $e) {
-        // Silent fail - log to error log
-        error_log('Failed to log activity: ' . $e->getMessage());
+        writeAuditActivity(Database::getInstance(), $userId, $action, $details, $tableName, $recordId, $oldValues, $newValues);
+    } catch (Throwable $e) {
+        error_log('[audit-write] ' . $action . ': ' . get_class($e));
     }
+}
+
+/** Use inside a transaction when the business change must have an audit entry. */
+function writeAuditActivity($db, $userId, $action, $details = null, $tableName = null, $recordId = null, $oldValues = null, $newValues = null): void {
+    $actor = (int) $userId;
+    $data = [
+        'user_id' => $actor > 0 ? $actor : null,
+        'action' => $action,
+        'table_name' => $tableName,
+        'record_id' => $recordId === null ? null : (int) $recordId,
+        'ip_address' => $_SERVER['REMOTE_ADDR'] ?? null,
+        'user_agent' => isset($_SERVER['HTTP_USER_AGENT']) ? substr($_SERVER['HTTP_USER_AGENT'], 0, 500) : null,
+        'created_at' => date('Y-m-d H:i:s'),
+    ];
+    if ($oldValues === null && $newValues === null && $details !== null) {
+        $decoded = is_string($details) ? json_decode($details, true) : null;
+        $oldValues = ['details' => is_array($decoded) ? $decoded : $details];
+    }
+    $flags = JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE;
+    if ($oldValues !== null) $data['old_values'] = json_encode(auditSafeValues($oldValues), $flags);
+    if ($newValues !== null) $data['new_values'] = json_encode(auditSafeValues($newValues), $flags);
+    $db->insert('audit_logs', $data);
+}
+
+function auditSafeValues($value) {
+    if (is_object($value)) $value = get_object_vars($value);
+    if (!is_array($value)) return $value;
+    foreach ($value as $key => $entry) {
+        $normalized = strtolower(preg_replace('/[^a-zA-Z0-9]/', '', (string) $key));
+        $sensitive = preg_match('/password|passphrase|token|secret|credential|authorization|sessionid|cookie|otpcode|facefeature|embedding|biometric|snapshot|identityphoto|privatekey|apikey|resetgrant/', $normalized)
+            || in_array($normalized, ['otp', 'pin', 'photo', 'image', 'imagebytes', 'frame', 'front', 'turn'], true);
+        $value[$key] = $sensitive ? '[Redacted]' : auditSafeValues($entry);
+    }
+    return $value;
 }
 
 /**

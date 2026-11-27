@@ -149,6 +149,21 @@ $ACTIVE_NAV = 'rfid';
 
 include '../includes/header.php';
 include '../includes/sidebar.php';
+$header_title       = 'RFID Cards';
+$header_subtitle    = 'CARD MANAGEMENT';
+$header_description = 'Issue cards to students, watch for expiries, and archive cards that are no longer in use.';
+$header_icon        = 'fa-credit-card';
+$header_actions     = '
+    <a href="rfid-scan-logs.php" class="btn btn-secondary">
+        <i class="fas fa-clock-rotate-left"></i> Scan Logs
+    </a>
+    <button class="btn btn-secondary" id="openRegisterModal" onclick="openRegisterModal()">
+        <i class="fas fa-layer-group"></i> Register Cards
+    </button>
+    <button class="btn btn-primary" id="openAssignModal" onclick="openAssignModal()">
+        <i class="fas fa-plus"></i> Assign Card
+    </button>
+';
 
 // Deterministic avatar color per student_id
 $avatarPalette = ['blue', 'green', 'purple', 'orange', 'pink'];
@@ -798,9 +813,6 @@ foreach ($cards as $i => $c) {
 .uid-count-hint::before { content: '\f0eb'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 11px; }
 .uid-count-hint.has-count { color: #4f46e5; font-weight: 600; }
 .uid-count-hint.has-count::before { content: '\f058'; color: #16a34a; }
-/* RFID Distribution Assistant */
-.rfid-distribution-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}.rfid-distribution-summary>div{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px;text-align:center}.rfid-distribution-summary strong{display:block;font-family:inherit;font-size:24px;color:#14213d}.rfid-distribution-summary span{font-size:10px;color:#64748b}.rfid-distribution-list{display:flex;flex-direction:column;gap:8px}.rfid-distribution-row{display:grid;grid-template-columns:22px 150px 24px minmax(220px,1fr) minmax(180px,.7fr);align-items:center;gap:10px;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px;background:#fff;cursor:pointer}.rfid-distribution-row:hover{border-color:#bfdbfe;background:#f8fbff}.rfid-distribution-row input{accent-color:#2563eb}.rfid-distribution-card,.rfid-distribution-student{display:flex;flex-direction:column;gap:2px}.rfid-distribution-card i{color:#2563eb}.rfid-distribution-card strong,.rfid-distribution-student strong{font-size:13px;color:#0f172a}.rfid-distribution-card small,.rfid-distribution-student small{font-size:11px;color:#64748b}.rfid-distribution-card strong{font-family:inherit;letter-spacing:.2px}.rfid-distribution-arrow{color:#94a3b8;text-align:center}.rfid-distribution-reason{font-size:11px;color:#64748b;line-height:1.4}.rfid-distribution-review{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#fffaf1;border:1px solid #fed7aa;border-radius:9px;color:#7c2d12;font-size:12px;margin-top:7px}.rfid-distribution-ai{margin:0 0 14px;padding:12px 14px;background:#f5f8ff;border:1px solid #c7d7fe;border-left:4px solid #2563eb;border-radius:9px}.rfid-distribution-ai strong{font-size:12px;color:#1e40af}.rfid-distribution-ai p{font-size:12px;line-height:1.5;color:#475569;margin:5px 0 0}@media(max-width:760px){.rfid-distribution-summary{grid-template-columns:repeat(2,1fr)}.rfid-distribution-row{grid-template-columns:22px 1fr 1fr}.rfid-distribution-arrow{display:none}.rfid-distribution-reason{grid-column:2/4}.rfid-distribution-row{min-height:72px}}
-
 .reg-step-panel { display: none; flex-direction: column; flex: 1; min-height: 0; }
 .reg-step-panel.active { display: flex; }
 .reg-step-panel .rfid-modal-body-wrapper { margin: 0 !important; padding: 0 !important; }
@@ -1379,24 +1391,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
 @media(prefers-reduced-motion:reduce){body[data-page="rfid"] .rfid-stat-card{transition:none}}
 </style>
 <main class="dashboard-main">
-    <header class="header">
-        <div class="title">
-            <div class="rc-kicker"><i class="fas fa-id-card"></i> Card registry</div>
-            <h1>RFID Cards</h1>
-            <p>Issue cards to students, watch for expiries, and archive cards that are no longer in use.</p>
-        </div>
-        <div class="header-actions">
-            <a href="rfid-scan-logs.php" class="btn btn-secondary">
-                <i class="fas fa-clock-rotate-left"></i> Scan Logs
-            </a>
-            <button class="btn btn-secondary" id="openRegisterModal" onclick="openRegisterModal()">
-                <i class="fas fa-layer-group"></i> Register Cards
-            </button>
-            <button class="btn btn-primary" id="openAssignModal" onclick="openAssignModal()">
-                <i class="fas fa-plus"></i> Assign Card
-            </button>
-        </div>
-    </header>
+<?php include '../includes/page-header.php'; ?>
 
     <!-- Stats -->
     <div class="rfid-stats">
@@ -1455,7 +1450,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                     </select>
                     <i class="fas fa-chevron-down filter-select-arrow"></i>
                 </div>
-                <button type="button" id="rfidDistributionBtn" class="btn btn-secondary" title="Prepare a reviewable card distribution plan">
+                <button type="button" id="rfidDistributionBtn" data-rd-open class="btn btn-secondary" title="Prepare a reviewable card distribution plan">
                     <i class="fas fa-wand-magic-sparkles" style="color:#2563eb;"></i> Distribution Assistant
                 </button>
                 <button type="button" id="resetFilterBtn" class="btn btn-light"><i class="fas fa-undo"></i> Reset</button>
@@ -1732,7 +1727,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
         <div class="ai-panel-header">
             <div class="ai-icon"><i class="fas fa-wand-magic-sparkles"></i></div>
             <div><h3>RFID Distribution Assistant</h3><p>Prepare a reviewable plan for available cards and students without an RFID card.</p></div>
-            <button class="btn btn-light" style="margin-left:auto;" onclick="openRfidDistribution()"><i class="fas fa-list-check"></i> Prepare distribution</button>
+            <button type="button" class="btn btn-light" style="margin-left:auto;" data-rd-open><i class="fas fa-list-check"></i> Prepare distribution</button>
         </div>
         <div class="ai-insight-card" style="border-left:4px solid #2563eb;">
             <strong style="font-size:13px;color:#1e40af;">How it works</strong>
@@ -2132,24 +2127,89 @@ body[data-page="rfid"] td.rc-empty span{display:block}
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.2/html2pdf.bundle.min.js"></script>
-<!-- RFID Distribution Assistant Modal -->
-<div class="logout-modal-overlay" id="rfidDistributionModal">
-    <div class="logout-modal rfid-modal" style="max-width:980px;width:min(980px,94vw)">
-        <div class="rfid-modal-header">
-            <div class="header-icon assign"><i class="fas fa-wand-magic-sparkles"></i></div>
-            <div><h3>Prepare RFID distribution</h3><p>Review proposed card-to-student assignments before applying.</p></div>
+<!-- RFID Distribution Assistant -->
+<link rel="stylesheet" href="<?= $APP_ROOT ?>css/rfid-distribution.css?v=<?= filemtime(__DIR__ . '/../css/rfid-distribution.css') ?>">
+<dialog id="rfidDistributionModal" class="rd-dialog" aria-labelledby="rdTitle">
+    <div class="rd-shell">
+        <header class="rd-header">
+            <span class="rd-icon"><i class="fas fa-id-card" aria-hidden="true"></i></span>
+            <div class="rd-title">
+                <span>BCP / RFID INVENTORY</span>
+                <h2 id="rdTitle">Prepare RFID distribution</h2>
+                <p>Review card-to-student pairings before assigning them.</p>
+            </div>
+            <button type="button" class="rd-close" data-rd-close aria-label="Close distribution assistant" autofocus><i class="fas fa-xmark" aria-hidden="true"></i></button>
+        </header>
+        <div class="rd-body" id="rfidDistributionBody">
+            <p class="rd-notice" data-rd-notice role="status" hidden></p>
+            <section class="rd-state" data-rd-state hidden>
+                <span class="rd-state-icon" aria-hidden="true"></span>
+                <h3></h3><p></p>
+                <button type="button" class="btn btn-secondary" data-rd-refresh hidden>Reload plan</button>
+            </section>
+            <div class="rd-layout" data-rd-layout hidden>
+                <div class="rd-main">
+            <section class="rd-page" data-rd-page="select" hidden aria-labelledby="rdPairsTitle">
+                <div class="rd-list-surface">
+                    <div class="rd-panel-head"><div><h3 id="rdPairsTitle">Proposed assignments</h3><p data-rd-visible></p></div>
+                        <button type="button" class="rd-refresh" data-rd-refresh title="Refresh plan"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
+                    </div>
+                    <div class="rd-search">
+                        <label for="rdPairSearch">Find a proposed pair</label>
+                        <div><i class="fas fa-magnifying-glass" aria-hidden="true"></i><input type="search" id="rdPairSearch" placeholder="Student name, ID, program, or card UID"></div>
+                    </div>
+                    <div class="rd-columns">
+                        <label><input type="checkbox" data-rd-all aria-label="Select shown pairs"> <span>Select shown</span></label>
+                        <span>Student record</span><span>Card UID</span>
+                    </div>
+                    <div class="rd-pairs" data-rd-pairs></div>
+                    <p class="rd-empty" data-rd-empty hidden></p>
+                </div>
+            </section>
+            <section class="rd-page" data-rd-page="review" hidden aria-labelledby="rdReviewTitle">
+                <div class="rd-review-callout">
+                    <div><h3 id="rdReviewTitle" tabindex="-1">Review selected assignments</h3><p>Check each student and card UID before confirming.</p></div>
+                </div>
+                <section class="rd-panel">
+                    <div class="rd-review-columns"><span>Student record</span><span>Card UID</span></div>
+                    <div data-rd-reviewed></div>
+                </section>
+            </section>
+                </div>
+                <aside class="rd-side" aria-labelledby="rdSummaryTitle">
+        <ol class="rd-steps" aria-label="Distribution steps">
+            <li data-rd-step="select" aria-current="step">Select</li>
+            <li data-rd-step="review">Review</li>
+        </ol>
+                    <h3 id="rdSummaryTitle">Batch summary</h3>
+                <dl class="rd-metrics">
+                    <div><dt>Available cards</dt><dd data-rd-metric="available_cards">—</dd></div>
+                    <div><dt>Students without cards</dt><dd data-rd-metric="eligible_students">—</dd></div>
+                    <div><dt>Proposed pairs</dt><dd data-rd-metric="proposed">—</dd></div>
+                    <div><dt>Need manual review</dt><dd data-rd-metric="needs_review">—</dd></div>
+                </dl>
+                <details class="rd-disclosure" data-rd-manual hidden>
+                    <summary>Needs manual review <span data-rd-manual-count></span></summary>
+                    <ul data-rd-skipped></ul>
+                </details>
+                <details class="rd-disclosure" data-rd-summary hidden>
+                    <summary>Assistant notes</summary><p></p>
+                </details>
+                </aside>
+            </div>
         </div>
-        <div class="rfid-modal-body-wrapper" id="rfidDistributionBody">
-            <div class="ai-insight-card" style="text-align:center;color:#64748b;"><i class="fas fa-spinner fa-spin"></i> Loading available cards and students…</div>
-        </div>
-        <div class="rfid-modal-actions">
-            <button type="button" class="btn btn-light" onclick="closeRfidDistribution()">Cancel</button>
-            <button type="button" class="btn btn-primary" id="applyRfidDistributionBtn" onclick="applyRfidDistribution()" disabled><i class="fas fa-check"></i> Apply selected</button>
-        </div>
+        <footer class="rd-footer">
+            <div class="rd-selection"><strong data-rd-count role="status">0 selected</strong><small data-rd-hint>Cards are assigned only when you confirm.</small></div>
+            <div class="rd-actions">
+                <button type="button" class="btn btn-light" data-rd-back hidden><i class="fas fa-arrow-left" aria-hidden="true"></i> Back</button>
+                <button type="button" class="btn btn-light" data-rd-cancel>Cancel</button>
+                <button type="button" class="btn btn-primary" id="applyRfidDistributionBtn" disabled>Review selected <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+            </div>
+        </footer>
     </div>
-</div>
+</dialog>
+<script src="<?= $APP_ROOT ?>js/rfid-distribution.js?v=<?= filemtime(__DIR__ . '/../js/rfid-distribution.js') ?>"></script>
 
-<script src="<?= $APP_ROOT ?>js/rfid-distribution.js?v=<?= is_file(__DIR__ . '/../js/rfid-distribution.js') ? filemtime(__DIR__ . '/../js/rfid-distribution.js') : time() ?>"></script>
 <script>
 // =================================================================
 // RFID CARDS &mdash; INLINE JS

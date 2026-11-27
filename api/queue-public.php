@@ -27,6 +27,7 @@ require_once __DIR__ . '/../shared/config.php';
 require_once __DIR__ . '/../shared/database.php';
 require_once __DIR__ . '/../shared/rfid_helpers.php';
 require_once __DIR__ . '/../shared/queue_helpers.php';
+require_once __DIR__ . '/../shared/registrar_vision.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -92,6 +93,11 @@ if ($action === 'join') {
     $cardUid = trim($input['card_uid'] ?? $input['uid'] ?? '');
     $txnType = trim($input['txn_type'] ?? 'service');
     $priorityGroup = trim($input['priority_group'] ?? 'student');
+    $parentCheck = ($input['parent_id_check'] ?? false) === true;
+    if ($parentCheck && $priorityGroup !== 'priority') {
+        echo json_encode(['success' => false, 'code' => 'bad_lane', 'message' => 'Please select Parent / Guardian again.']);
+        exit;
+    }
 
     if ($cardUid === '') {
         echo json_encode(['success' => false, 'message' => 'Card UID is required.']);
@@ -174,6 +180,19 @@ if ($action === 'join') {
         }
 
         $studentId = (int) $card['student_id'];
+        if (!$parentCheck && registrarVisionFlag('REGISTRAR_KIOSK_FACE_PILOT')) {
+            require_once __DIR__ . '/../shared/session_config.php';
+            $grant = $_SESSION['vision_grant'] ?? [];
+            $verified = ($grant['uid'] ?? null) === $cardUid && ($grant['student_id'] ?? null) === $studentId
+                && ($grant['expires'] ?? 0) >= time();
+            if ($verified) unset($_SESSION['vision_grant']);
+            session_write_close();
+            if (!$verified) {
+                echo json_encode(['success' => false, 'code' => 'face_required',
+                    'message' => 'Verify your face at the kiosk or ask the registrar to check your ID.']);
+                exit;
+            }
+        }
         $studentName = trim(($card['first_name'] ?? '') . ' ' . ($card['last_name'] ?? '')) ?: 'Student';
         $studentNumber = $card['student_number'] ?? null;
         $course = $card['course'] ?? null;
@@ -322,7 +341,7 @@ if ($action === 'join') {
                 [$today]
             );
             $now = date('Y-m-d H:i:s');
-            $ticketId = $db->insert('queue_tickets', [
+            $ticket = [
                 'queue_date'     => $today,
                 'ticket_number'  => $nextNumber,
                 'student_id'     => $studentId,
@@ -335,7 +354,9 @@ if ($action === 'join') {
                 'priority_group' => $priorityGroup,
                 'card_uid'       => $cardUid,
                 'joined_at'      => $now,
-            ]);
+            ];
+            if ($parentCheck) $ticket['parent_id_check'] = 1;
+            $ticketId = $db->insert('queue_tickets', $ticket);
 
             $db->commit();
         } catch (Throwable $e) {

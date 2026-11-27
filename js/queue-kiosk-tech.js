@@ -23,9 +23,11 @@
    else if(code==='day_full'){title='All queue numbers have been issued';tone='warn';icon='ticket';notice='Please check the registrar’s next available session.';}
    else if(code==='tap_limit'){title='Your daily queue limit is reached';tone='warn';icon='ticket';notice='Please see the registrar if you still need assistance.';}
    else if(code==='bad_lane'){title='Please choose your service again';icon='circle-question';notice='The selected queue option is unavailable. No number was issued for this request.';action='service';}
+   else if(code==='face_required'){title='Face verification required';tone='warn';icon='id-card';notice='Please see the registrar if you need a manual ID check.';}
    else if(code==='denied'){title='Card not accepted';tone='error';icon='id-card';notice='Please ask the registrar to verify your card.';}
    else if(code==='network'){title='Unable to confirm your request';icon='wifi';detail='The kiosk could not confirm the outcome with the queue service.';notice='Check your number before trying again. Your request may have reached the service.';action='standing';this.connection(false);}
    else{title='Unable to join the queue';tone='error';icon='circle-exclamation';notice='Please ask the registrar for assistance.';}
+   if(d.parent_id_check && (success || code==='already_queued' || code==='now_serving')) notice='Please present a valid ID to the registrar for verification.';
    const el=host();el.className='result-card kt-result';el.dataset.tone=tone;
    el.innerHTML=`<div class="kt-result-icon"><i class="fas fa-${icon}" aria-hidden="true"></i></div><h2>${esc(title)}</h2>${number?`<div class="kt-ticket">${esc(number)}</div>`:''}${lane?`<div class="kt-lane">${esc(lane)}</div>`:''}${metadata?`<dl class="kt-facts">${metadata}</dl>`:''}${detail?`<p>${esc(detail)}</p>`:''}<p class="kt-notice">${esc(notice)}</p><div class="kt-result-actions"><button type="button" data-kt-action="${action}">${action==='standing'?'Check my number':action==='service'?'Back to service selection':'Return to tap screen'}</button></div><small>${code==='network'?'Confirm your ticket before submitting another request.':'This screen will return automatically.'}</small>`;
    this.ready();
