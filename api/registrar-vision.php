@@ -56,6 +56,9 @@ try {
         $_SESSION['vision_preview_frame'] = $now;
         session_write_close();
         $result = registrarVision('preview-objects', ['image' => $encoded]);
+        if (!empty($result['unavailable'])) {
+            $result['message'] = 'The object detector is unavailable.';
+        }
         visionReply($result, $result['ok'] ? 200 : 503);
     }
 

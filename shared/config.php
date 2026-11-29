@@ -7,17 +7,17 @@ if (defined('CONFIG_LOADED')) {
 define('CONFIG_LOADED', true);
 
 // Database Configuration
-// Database settings can be overridden per environment via env vars:
+// Database settings come from env vars or the gitignored secrets.local file:
 //   DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_CHARSET, DB_NAME
 // PaaS platforms often use the Laravel-style names instead, so those are
 // accepted as fallbacks: DB_DATABASE (→ DB_NAME), DB_USERNAME (→ DB_USER).
-$host = env('DB_HOST') ?: 'localhost';
-$user = env('DB_USER') ?: env('DB_USERNAME') ?: 'root';
+$host = env('DB_HOST') ?: localSecretValue('DB_HOST') ?: 'localhost';
+$user = env('DB_USER') ?: env('DB_USERNAME') ?: localSecretValue('DB_USER') ?: 'root';
 // Accept DB_PASSWORD (docker-compose / PaaS standard) and DB_PASS (legacy).
-$pass = env('DB_PASSWORD') ?: env('DB_PASS') ?: '';
-$db   = env('DB_NAME') ?: env('DB_DATABASE') ?: 'registrar_ai';
-$port = (int)(env('DB_PORT') ?: 3306);
-$charset = env('DB_CHARSET') ?: 'utf8mb4';
+$pass = env('DB_PASSWORD') ?? env('DB_PASS') ?? localSecretValue('DB_PASSWORD') ?? '';
+$db   = env('DB_NAME') ?: env('DB_DATABASE') ?: localSecretValue('DB_NAME') ?: 'registrar_ai';
+$port = (int)(env('DB_PORT') ?: localSecretValue('DB_PORT') ?: 3306);
+$charset = env('DB_CHARSET') ?: localSecretValue('DB_CHARSET') ?: 'utf8mb4';
 
 // Constants used by shared/database.php (PDO layer)
 define('DB_HOST', $host);
@@ -58,22 +58,8 @@ define('APP_ROOT', dirname(__DIR__) . '/');
 // shared/secrets.local sets DB_ALLOW_INSECURE_DEFAULTS=true for that case;
 // that file is gitignored, so a production host never carries it.
 if (APP_ENV === 'production' && PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
-    $allowInsecure = filter_var(getenv('DB_ALLOW_INSECURE_DEFAULTS'), FILTER_VALIDATE_BOOLEAN);
-
-    if (!$allowInsecure) {
-        $slFile = __DIR__ . '/secrets.local';
-        if (is_file($slFile)) {
-            foreach (file($slFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $slLine) {
-                $slLine = trim((string) $slLine);
-                if ($slLine === '' || $slLine[0] === '#') continue;
-                if (stripos($slLine, 'DB_ALLOW_INSECURE_DEFAULTS') === 0
-                    && stripos($slLine, 'true') !== false) {
-                    $allowInsecure = true;
-                    break;
-                }
-            }
-        }
-    }
+    $allowInsecure = filter_var(env('DB_ALLOW_INSECURE_DEFAULTS'), FILTER_VALIDATE_BOOLEAN)
+        || filter_var(localSecretValue('DB_ALLOW_INSECURE_DEFAULTS'), FILTER_VALIDATE_BOOLEAN);
 
     $missingDb = [];
     if (!$allowInsecure) {
@@ -195,17 +181,9 @@ function secretFromEnvOrLocal(string $env, string $defaultDev): string {
     if ($v !== false && $v !== '') {
         return $v;
     }
-    $file = __DIR__ . '/secrets.local';
-    if (is_file($file)) {
-        $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
-        foreach (is_array($lines) ? $lines : [] as $line) {
-            $line = trim($line);
-            if ($line === '' || $line[0] === '#') continue;
-            [$k, $val] = array_pad(explode('=', $line, 2), 2, '');
-            if (trim($k) === $env && trim($val) !== '') {
-                return trim($val);
-            }
-        }
+    $v = localSecretValue($env);
+    if ($v !== null && $v !== '') {
+        return $v;
     }
     if (APP_ENV === 'production') {
         // Fail closed for anything that serves HTTP: a web request must
@@ -230,6 +208,25 @@ function secretFromEnvOrLocal(string $env, string $defaultDev): string {
     }
     return $defaultDev;
 }
+
+function localSecretValue(string $key): ?string {
+    static $settings = null;
+    if ($settings === null) {
+        $settings = [];
+        $file = __DIR__ . '/secrets.local';
+        $lines = is_file($file) ? file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+        foreach ($lines ?: [] as $line) {
+            $line = trim($line);
+            if ($line === '' || $line[0] === '#' || !str_contains($line, '=')) {
+                continue;
+            }
+            [$name, $value] = array_map('trim', explode('=', $line, 2));
+            $settings[$name] ??= $value;
+        }
+    }
+    return $settings[$key] ?? null;
+}
+
 define('JWT_SECRET', secretFromEnvOrLocal('JWT_SECRET', 'your-super-secret-key-change-in-production'));
 // Public RFID kiosk access token (overridable per environment). Set
 // KIOSK_ACCESS_TOKEN on live stations; do not rely on the default.

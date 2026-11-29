@@ -27,13 +27,14 @@
 # level rather than by a check inside the endpoint: these files are
 # fetched directly by URL, so an application-level check protects
 # nothing if someone simply asks for the .json by name.
+# The same rule protects local configuration files such as shared/secrets.local.
 <IfModule mod_authz_core.c>
-    <FilesMatch "\.(json|tmp|sql|onnx|tflite)$">
+    <FilesMatch "\.(?i:json|tmp|sql|onnx|tflite|local)$">
         Require all denied
     </FilesMatch>
 </IfModule>
 <IfModule !mod_authz_core.c>
-    <FilesMatch "\.(json|tmp|sql|onnx|tflite)$">
+    <FilesMatch "\.(?i:json|tmp|sql|onnx|tflite|local)$">
         Order deny,allow
         Deny from all
     </FilesMatch>
