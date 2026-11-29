@@ -92,6 +92,26 @@ if (!defined('OTP_SHOW_ONSCREEN')) {
 //
 //  To turn it off: delete those lines, or set them to 0.
 
+/** Read a setting from secrets.local, which is gitignored. */
+function localSecretValue(string $key): ?string
+{
+    $file = __DIR__ . '/secrets.local';
+    if (!is_file($file)) {
+        return null;
+    }
+    foreach ((array) @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) as $line) {
+        $line = trim((string) $line);
+        if ($line === '' || $line[0] === '#') {
+            continue;
+        }
+        [$k, $val] = array_pad(explode('=', $line, 2), 2, '');
+        if (trim($k) === $key) {
+            return trim($val);
+        }
+    }
+    return null;
+}
+
 /**
  * May THIS request skip the login OTP?
  *

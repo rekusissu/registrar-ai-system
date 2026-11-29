@@ -53,11 +53,6 @@
         empty.textContent = message;
     }
 
-    function showDetectorError(message) {
-        showDetections([], message);
-        setStatus('Camera on', true);
-    }
-
     function stopCamera(message = 'Camera off') {
         active?.abort();
         active = undefined;
@@ -76,32 +71,31 @@
     async function analyze(run) {
         if (active !== run) return;
         if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+            const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
+            frame.width = Math.round(video.videoWidth * scale);
+            frame.height = Math.round(video.videoHeight * scale);
+            input.drawImage(video, 0, 0, frame.width, frame.height);
             try {
-                const scale = Math.min(1, 640 / Math.max(video.videoWidth, video.videoHeight));
-                frame.width = Math.round(video.videoWidth * scale);
-                frame.height = Math.round(video.videoHeight * scale);
-                input.drawImage(video, 0, 0, frame.width, frame.height);
                 const response = await fetch('../api/registrar-vision.php?action=camera_preview', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
                     body: JSON.stringify({ image: frame.toDataURL('image/jpeg', 0.75).split(',')[1] }),
                     signal: run.signal
                 });
+                const result = await response.json();
                 if (active !== run) return;
                 if (response.status === 429) {
                     timer = setTimeout(() => analyze(run), 1000);
                     return;
                 }
-                const result = await response.json();
-                if (active !== run) return;
                 if (!response.ok || !result.ok) {
-                    showDetectorError(result.message || 'Object detection is unavailable.');
+                    stopCamera(result.message || 'Detector unavailable.');
                     return;
                 }
                 showDetections(result.detections);
                 setStatus('Detection live', true);
             } catch {
-                if (active === run) showDetectorError('Object detection is unavailable.');
+                if (active === run) stopCamera('Could not reach the detector.');
                 return;
             }
         }
@@ -136,8 +130,7 @@
             if (active !== run) return;
             placeholder.hidden = true;
             video.hidden = overlay.hidden = false;
-            setStatus('Camera on', true);
-            showDetections([], 'Connecting to the object detector…');
+            setStatus('Connecting to detector…');
             analyze(run);
         } catch (error) {
             if (active !== run) return;
