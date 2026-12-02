@@ -63,6 +63,7 @@ if ($__headersCanBeSent) {
         "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; " .
         "img-src 'self' data: https:; " .
         "connect-src 'self' https://cdnjs.cloudflare.com; " .
+        (defined('FILE_STORAGE_INLINE_PDF') ? "frame-src 'self' blob:; " : "") .
         "frame-ancestors 'none';"
     );
 

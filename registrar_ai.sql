@@ -1,6 +1,7 @@
 -- BCP Registrar: consolidated deployment database, 2026-11-27.
 -- FRESH INSTALL / REPLACE ONLY: drops and recreates the listed application tables.
--- Existing hosted records: apply the relevant additive migrations listed in docs/registrar-vision-pilot.md.
+-- Existing hosted records: apply the relevant additive migrations in migrations/.
+-- Health Record Log upgrades: apply migrations/student_health_log.sql, then migrations/student_health_workflow.sql.
 -- For installations older than November 13, apply migrations/deployment_upgrade_20261113.sql first.
 -- Keeps only the requested owner account as super_admin; its existing password hash is preserved.
 -- Includes document catalog, departments and requirement definitions. No demo users/students,
@@ -574,6 +575,40 @@ CREATE TABLE `login_attempts` (
   KEY `idx_ip_time` (`ip_address`,`attempted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS masterlist_periods (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    campus VARCHAR(24) NOT NULL,
+    school_year CHAR(9) NOT NULL,
+    term VARCHAR(12) NOT NULL,
+    UNIQUE KEY uq_masterlist_period (campus, school_year, term)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS masterlist_period_feeds (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    period_id INT UNSIGNED NOT NULL,
+    source ENUM('enrollment','scheduling') NOT NULL,
+    content_hash CHAR(64) NOT NULL,
+    row_count INT UNSIGNED NOT NULL,
+    roster MEDIUMTEXT NOT NULL,
+    imported_by INT NOT NULL,
+    imported_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_masterlist_feed (period_id, source, id),
+    FOREIGN KEY (period_id) REFERENCES masterlist_periods(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS masterlist_period_editions (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    period_id INT UNSIGNED NOT NULL,
+    version INT UNSIGNED NOT NULL,
+    enrollment_feed_id INT UNSIGNED NOT NULL,
+    scheduling_feed_id INT UNSIGNED DEFAULT NULL,
+    roster MEDIUMTEXT NOT NULL,
+    published_by INT NOT NULL,
+    published_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_masterlist_edition (period_id, version),
+    FOREIGN KEY (period_id) REFERENCES masterlist_periods(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 DROP TABLE IF EXISTS masterlist_sections;
 CREATE TABLE masterlist_sections (
     course VARCHAR(100) NOT NULL,
@@ -740,6 +775,7 @@ DROP TABLE IF EXISTS `rfid_cards`;
 CREATE TABLE `rfid_cards` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `student_id` int(11) DEFAULT NULL,
+  `assist_owner_id` int(11) DEFAULT NULL,
   `card_uid` varchar(50) NOT NULL,
   `card_type` enum('rfid','qrcode') DEFAULT 'rfid',
   `status` enum('active','inactive','lost','expired','available','archived') DEFAULT 'available',
@@ -761,6 +797,15 @@ CREATE TABLE `rfid_cards` (
   KEY `idx_available` (`status`,`student_id`),
   CONSTRAINT `rfid_cards_ibfk_1` FOREIGN KEY (`student_id`) REFERENCES `students` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+DROP TRIGGER IF EXISTS rfid_cards_clear_assist;
+CREATE TRIGGER rfid_cards_clear_assist BEFORE UPDATE ON rfid_cards
+FOR EACH ROW SET NEW.assist_owner_id = IF(
+    NEW.status <> 'active' OR NOT (NEW.student_id <=> OLD.student_id)
+    OR NOT (NEW.assigned_at <=> OLD.assigned_at) OR NEW.card_uid <> OLD.card_uid
+    OR (OLD.expiry_date IS NOT NULL AND OLD.expiry_date < CURDATE()),
+    NULL, NEW.assist_owner_id
+);
 
 DROP TABLE IF EXISTS `rfid_scan_logs`;
 CREATE TABLE `rfid_scan_logs` (
@@ -1009,37 +1054,45 @@ INSERT INTO `document_type_requirements` (`id`,`catalog_id`,`code`,`label`,`hint
 INSERT INTO `users` (`id`,`email`,`password_hash`,`full_name`,`role`,`rfid_uid`,`is_active`,`created_at`,`updated_at`,`student_id`,`department_id`,`username`,`login_attempts`,`locked_until`,`password_changed_at`,`email_bounced_at`,`email_bounce_reason`) VALUES
 ('3','roldantiu89@gmail.com','$2y$10$goIPlSwZLw21GfQLYBsoxOCwqaO86NGUssooNsG4FHGOi3IbFb6aO','Roldan Tiu','super_admin',NULL,'1','2026-07-07 14:42:45','2026-11-11 18:27:25',NULL,NULL,'ADM-002','0',NULL,NULL,NULL,NULL);
 
-DROP TABLE IF EXISTS screen_privacy_incidents, student_face_references, user_identity_photos;
-CREATE TABLE IF NOT EXISTS user_identity_photos (
-    user_id INT NOT NULL PRIMARY KEY,
-    mime VARCHAR(20) NOT NULL,
-    photo MEDIUMBLOB NOT NULL,
-    face_feature TEXT NOT NULL,
-    checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
-
-CREATE TABLE IF NOT EXISTS student_face_references (
+CREATE TABLE IF NOT EXISTS student_kiosk_pins (
     student_id INT NOT NULL PRIMARY KEY,
-    document_id INT NOT NULL,
-    file_hash CHAR(64) NOT NULL,
-    approved_by INT NOT NULL,
-    approved_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
-    FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
-    FOREIGN KEY (approved_by) REFERENCES users(id)
+    pin_hash VARCHAR(255) NOT NULL,
+    failed_attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    locked_until DATETIME NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
-CREATE TABLE IF NOT EXISTS screen_privacy_incidents (
+CREATE TABLE IF NOT EXISTS student_health_log (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
-    operator_id INT NOT NULL,
-    possible_staff_id INT NULL,
-    review_status VARCHAR(32) NOT NULL DEFAULT 'identity_unconfirmed',
-    snapshot MEDIUMBLOB NULL,
+    student_id INT NOT NULL,
+    entry_date DATE NOT NULL,
+    category ENUM('document','reported_concern','referral','accommodation','follow_up') NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    notes TEXT NOT NULL,
+    status ENUM('open','follow_up','closed') NOT NULL DEFAULT 'open',
+    follow_up_date DATE NULL,
+    version INT UNSIGNED NOT NULL DEFAULT 1,
+    created_by INT NULL,
+    updated_by INT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    INDEX (created_at),
-    FOREIGN KEY (operator_id) REFERENCES users(id),
-    FOREIGN KEY (possible_staff_id) REFERENCES users(id) ON DELETE SET NULL
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_health_student_date (student_id,entry_date,id),
+    INDEX idx_health_student_status (student_id,status,follow_up_date),
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+
+CREATE TABLE IF NOT EXISTS student_health_workflow (
+    entry_id BIGINT NOT NULL PRIMARY KEY,
+    issuing_office ENUM('campus_clinic','external_provider','student_services') NOT NULL,
+    outcome ENUM('cleared','restrictions_issued','clearance_pending','notice_received') NULL,
+    reference_number VARCHAR(64) NULL,
+    verified_date DATE NULL,
+    next_action ENUM('await_clinic','verify_notice','notify_student','confirm_accommodation') NULL,
+    FOREIGN KEY (entry_id) REFERENCES student_health_log(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 SET FOREIGN_KEY_CHECKS=@bundle_old_fk;

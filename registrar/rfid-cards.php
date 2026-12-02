@@ -19,8 +19,10 @@ require_once __DIR__ . '/../shared/database.php';
 // file next to qr_generator where it used to sit. stored_file.php guards
 // against double-inclusion, so the lower require is harmless.
 require_once __DIR__ . '/../shared/stored_file.php';
+require_once __DIR__ . '/../shared/rfid_helpers.php';
 
 $db = Database::getInstance();
+$mayManageAssist = in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true);
 
 // Auto-expire cards past expiry
 $db->query("UPDATE rfid_cards SET status = 'expired' WHERE expiry_date IS NOT NULL AND expiry_date < CURDATE() AND status = 'active'");
@@ -30,6 +32,7 @@ $cards = $db->fetchAll("
         rf.*,
         CONCAT(s.first_name, ' ', s.last_name) AS student_name,
         s.student_number,
+        s.status AS student_status,
         s.course,
         s.year_level,
         s.photo AS student_photo,
@@ -75,6 +78,11 @@ $lostCards    = count(array_filter($cards, fn($c) => $c['status'] === 'lost'));
 $archivedCards = count(array_filter($cards, fn($c) => $c['status'] === 'archived'));
 $inactiveCards = count(array_filter($cards, fn($c) => $c['status'] === 'inactive'));
 $retiredCount = count($retiredCards);
+$isKioskAssistant = static fn(array $card): bool =>
+    (int) ($card['assist_owner_id'] ?? 0) > 0
+    && (int) $card['assist_owner_id'] === (int) $card['student_id']
+    && rfidAssistEligible($card);
+$assistantCount = count(array_filter($tableCards, $isKioskAssistant));
 
 // Percentages
 $activePct    = $totalCards ? round($activeCards / $totalCards * 100) : 0;
@@ -140,6 +148,7 @@ require_once __DIR__ . '/../shared/qr_generator.php';
 // function has to be declared before the first call, not merely before the
 // first render.
 require_once __DIR__ . '/../shared/stored_file.php';
+require_once __DIR__ . '/../shared/rfid_helpers.php';
 
 $page_title = 'RFID Cards';
 $page_description = 'Issue, track, and archive student RFID cards';
@@ -151,7 +160,7 @@ include '../includes/header.php';
 include '../includes/sidebar.php';
 $header_title       = 'RFID Cards';
 $header_subtitle    = 'CARD MANAGEMENT';
-$header_description = 'Issue cards to students, watch for expiries, and archive cards that are no longer in use.';
+$header_description = 'Manage student cards, track expiries, and review kiosk assistant access.';
 $header_icon        = 'fa-credit-card';
 $header_actions     = '
     <a href="rfid-scan-logs.php" class="btn btn-secondary">
@@ -446,10 +455,6 @@ foreach ($cards as $i => $c) {
 .rfid-table-wrapper tbody tr:last-child td { border-bottom: none; }
 
 /* ── Table header ── */
-.rfid-table-header { padding: 18px 20px 14px; border-bottom: 1px solid #f1f5f9; }
-.rfid-table-header h3 { font-size: 15px; font-weight: 700; color: #0f172a; margin: 0 0 2px; display: flex; align-items: center; gap: 8px; }
-.rfid-table-header p { font-size: 12px; color: #94a3b8; margin: 0; }
-.rfid-table-count { font-size: 11px; font-weight: 600; background: #eff6ff; color: #2563eb; padding: 2px 8px; border-radius: 10px; }
 
 /* â”€â”€ Student info cell â”€â”€ */
 .student-info { display: flex; align-items: center; gap: 10px; }
@@ -1022,11 +1027,6 @@ body[data-page="rfid"] #aiRfidInterpretation{border-radius:0!important;border:0!
 
 /* -- Assigned cards table -- */
 body[data-page="rfid"] .rfid-table-wrapper{border:0;border-radius:0;box-shadow:none;background:transparent}
-body[data-page="rfid"] .rfid-table-header{padding:13px 18px;background:#fff;border-bottom:1px solid #e5e7eb}
-body[data-page="rfid"] .rfid-table-header h3{font-size:13px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px;color:#1e293b}
-body[data-page="rfid"] .rfid-table-header p{display:none}
-body[data-page="rfid"] .rfid-table-header .rfid-table-count{background:#eff6ff;color:#1d4ed8;border-radius:999px;padding:1px 9px;font-size:11px;font-weight:800}
-body[data-page="rfid"] .rfid-table-header h3 i{color:#2563eb;font-size:12px}
 body[data-page="rfid"] .rfid-table-wrapper table{min-width:880px}
 body[data-page="rfid"] .rfid-table-wrapper th{
     position:sticky;top:0;z-index:3;padding:11px 14px;background:#f8fafc;
@@ -1315,11 +1315,7 @@ body[data-page="rfid"] .table-footer .info-text strong{color:#0f172a;font-varian
 }
 #assignModal #assignSubmitBtn:disabled{opacity:.55;cursor:not-allowed}
 
-/* View switcher: two peer segments rather than one button.
-   A single "Show retired" button has to relabel itself to "Show live" once you
-   switch, so the reader re-reads the control on every click and the retired
-   count is invisible until they go looking. Two segments keep both counts on
-   screen and never change meaning. */
+/* Card directory view tabs. */
 .rfid-view-switch{
     display:inline-flex;gap:2px;padding:2px;flex:0 0 auto;
     border:1px solid #e2e8f0;border-radius:10px;background:#f1f5f9;
@@ -1349,14 +1345,7 @@ body[data-page="rfid"] .table-footer .info-text strong{color:#0f172a;font-varian
    before they click - but it should not compete for attention. */
 .rfid-view-switch button.is-empty .n{opacity:.6}
 
-/* The header becomes a row so the switch sits opposite the heading instead of
-   stacking under it. The heading itself is a plain block with no display
-   value, which is why the control dropped to its own line. */
-body[data-page="rfid"] .rfid-table-header{
-    display:flex;align-items:center;justify-content:space-between;gap:16px;
-}
 @media(max-width:640px){
-    body[data-page="rfid"] .rfid-table-header{flex-direction:column;align-items:stretch;gap:10px}
     .rfid-view-switch{width:100%}
     .rfid-view-switch button{flex:1;justify-content:center}
 }
@@ -1389,6 +1378,171 @@ body[data-page="rfid"] td.rc-empty span{display:block}
     body[data-page="rfid"] .search-bar .search-actions{width:100%}
     body[data-page="rfid"] .search-bar .search-actions .btn{flex:1 1 auto;justify-content:center}}
 @media(prefers-reduced-motion:reduce){body[data-page="rfid"] .rfid-stat-card{transition:none}}
+
+/* Card directory */
+body[data-page="rfid"] .rfid-workspace {
+    --rfid-ink: #132c55;
+    --rfid-muted: #4c6381;
+    --rfid-line: #d2e1f4;
+    --rfid-assist-ink: #562c91;
+    --rfid-assist-surface: #f1e9ff;
+    min-width: 0;
+    overflow: hidden;
+    border-color: var(--rfid-line);
+}
+.rfid-workspace [hidden] { display: none !important; }
+.rfid-list-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 19px 20px 13px;
+    background: linear-gradient(110deg, #f9fcff, #eaf3ff);
+}
+.rfid-list-heading h2 { margin: 0 0 3px; font-size: 1.17rem; color: var(--rfid-ink); }
+.rfid-list-heading p { margin: 0; font-size: .84rem; color: var(--rfid-muted); }
+.rfid-workspace .rfid-view-switch {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--rfid-line);
+    background: #f3f8ff;
+    padding: 0 20px 10px;
+}
+.rfid-workspace .rfid-view-switch button {
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px 11px;
+    border: 1px solid transparent;
+    gap: 6px;
+    color: #315174;
+}
+.rfid-workspace .rfid-view-switch button[aria-selected=true] {
+    background: #fff;
+    border-color: #a7c5f6;
+    color: #164da7;
+}
+.rfid-workspace .rfid-view-switch button[data-view=assistants][aria-selected=true] {
+    color: var(--rfid-assist-ink);
+    background: var(--rfid-assist-surface);
+    border-color: #ccb6ee;
+}
+.rfid-workspace .rfid-view-switch .n {
+    min-width: 20px;
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: #e5eefb;
+    color: #345c88;
+    text-align: center;
+}
+.rfid-workspace .rfid-view-switch button[data-view=assistants] .n { color: var(--rfid-assist-ink); background: #e9ddf9; }
+body[data-page="rfid"] .rfid-workspace .search-bar { margin: 0; padding: 12px 20px; }
+body[data-page="rfid"] .rfid-workspace .search-wrapper { min-width: 0; }
+.rfid-workspace .search-actions .filter-select-wrapper { min-width: 0; }
+.rfid-workspace #statusFilter {
+    min-height: 42px;
+    padding: 6px 30px 6px 12px;
+    background-color: #f8fbff;
+    color: #183b63;
+    border: 1px solid #bfd4ee;
+    border-radius: 8px;
+}
+.rfid-workspace .search-actions .btn { min-height: 44px; }
+body[data-page="rfid"] .rfid-workspace .rfid-table-wrapper table { min-width: 720px; table-layout: fixed; }
+body[data-page="rfid"] .rfid-workspace .rfid-table-wrapper th { box-sizing: border-box; background: #e7f1fd; color: #294f78; white-space: normal; }
+.rfid-workspace th:nth-child(1) { width: 24%; }
+.rfid-workspace th:nth-child(2) { width: 22%; }
+.rfid-workspace th:nth-child(3) { width: 17%; }
+.rfid-workspace th:nth-child(4) { width: auto; }
+.rfid-workspace th:nth-child(5) { width: 198px; text-align: right; }
+body[data-page="rfid"] .rfid-workspace .rfid-table-wrapper td { padding: 7px 12px; border-bottom-color: #e0e9f6; font-size: 12px; line-height: 1.25; }
+.rfid-workspace tr[data-card]:nth-child(even) { background: #f9fbff; }
+body[data-page="rfid"] .rfid-workspace .rfid-assistant-row { background: #fbf8ff; }
+body[data-page="rfid"] .rfid-workspace .rfid-assistant-row:hover { background: #f4eeff; }
+.rfid-workspace .student-info { min-width: 0; align-items: center; }
+.rfid-workspace .student-info > div:last-child { min-width: 0; }
+.rfid-workspace .student-name { color: var(--rfid-ink); overflow-wrap: anywhere; font-size: 12px; }
+.rfid-workspace .student-detail { margin-top: 2px; color: var(--rfid-muted); overflow-wrap: anywhere; font-size: 11px; }
+.rfid-assistant-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 3px;
+    padding: 2px 5px;
+    border-radius: 5px;
+    background: var(--rfid-assist-surface);
+    color: var(--rfid-assist-ink);
+    font-size: 10px;
+    font-weight: 750;
+}
+.rfid-card-facts { display: flex; align-items: center; gap: 12px; }
+.rfid-card-identifiers { min-width: 0; }
+.rfid-card-identifiers code { color: #17457e; font-weight: 700; overflow-wrap: anywhere; }
+.rfid-card-identifiers small, .rfid-card-validity small { display: block; margin-top: 3px; color: var(--rfid-muted); font-size: .68rem; overflow-wrap: anywhere; }
+.rfid-card-validity strong { color: var(--rfid-ink); font-size: 12px; }
+.rfid-qr-action {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    padding: 3px;
+    background: #fff;
+    border: 1px solid #d0def0;
+    border-radius: 8px;
+    cursor: pointer;
+}
+.rfid-card-facts .qr-thumb { display: block; width: 34px; height: 34px; border: 0; }
+body[data-page="rfid"] .rfid-workspace .action-group {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: end;
+    gap: 3px;
+}
+.rfid-workspace .action-btn, .rfid-assist-action { box-sizing: border-box; min-width: 36px; min-height: 38px; }
+.rfid-workspace .action-btn { flex: 0 0 36px; padding: 0; }
+.rfid-assist-action {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 5px 7px;
+    border: 1px solid #d7c3f0;
+    border-radius: 7px;
+    background: #faf6ff;
+    color: var(--rfid-assist-ink);
+    font: 750 .68rem Inter, system-ui, sans-serif;
+    cursor: pointer;
+}
+.rfid-assist-action:hover { background: #eee3fc; }
+.rfid-workspace :is(button, input, select):focus-visible { outline: 2px solid #2c64bb; outline-offset: 1px; }
+@media (max-width: 850px) {
+    body[data-page="rfid"] .rfid-workspace .rfid-table-wrapper table { min-width: 0; }
+    .rfid-workspace thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+    .rfid-workspace table, .rfid-workspace tbody { display: block; }
+    .rfid-workspace tr[data-card] {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        border-bottom: 1px solid var(--rfid-line);
+        padding: 5px 0;
+    }
+    body[data-page="rfid"] .rfid-workspace .rfid-table-wrapper tr[data-card] td { display: block; padding: 7px 12px; border: 0; min-width: 0; white-space: normal; }
+    .rfid-workspace .rfid-col-student { grid-column: 1 / -1; grid-row: 1; }
+    .rfid-workspace .rfid-col-status { grid-column: 1; grid-row: 3; align-self: center; }
+    .rfid-workspace .rfid-col-actions { grid-column: 2; grid-row: 3; }
+    body[data-page="rfid"] .rfid-workspace .rfid-col-actions .action-group { flex-wrap: wrap; justify-content: end; }
+    .rfid-workspace .action-btn, .rfid-assist-action { min-height: 44px; }
+    .rfid-workspace .action-btn { flex-basis: 44px; }
+    .rfid-workspace #rfidEmptyRow, body[data-page="rfid"] .rfid-workspace #rfidEmptyRow td { display: block; height: auto; }
+}
+@media (max-width: 600px) {
+    .rfid-list-heading { padding-inline: 12px; }
+    .rfid-workspace .rfid-view-switch { padding-inline: 12px; }
+    .rfid-workspace .rfid-view-switch button { padding-inline: 5px; flex: 1 0 auto; }
+    body[data-page="rfid"] .rfid-workspace .search-bar { padding-inline: 12px; }
+}
 </style>
 <main class="dashboard-main">
 <?php include '../includes/page-header.php'; ?>
@@ -1429,105 +1583,71 @@ body[data-page="rfid"] td.rc-empty span{display:block}
         </div>
     </div>
 
-    <!-- Search + Table -->
-    <div class="search-table-container">
-        <div class="search-bar">
-            <div class="search-wrapper">
-                <i class="fas fa-search"></i>
-                <input type="text" id="rfidSearch" placeholder="Search UID / student..." />
-                <button class="search-clear" id="searchClear"><i class="fas fa-times"></i></button>
+    <section class="search-table-container rfid-workspace" aria-labelledby="rfidWorkspaceTitle">
+        <div class="rfid-list-heading">
+            <div>
+                <h2 id="rfidWorkspaceTitle">Card directory</h2>
+                <p id="rfidViewDescription">Manage assigned cards and review their validity.</p>
             </div>
-            <div class="search-actions">
-                <div class="filter-select-wrapper" style="height:40px;min-width:130px;">
-                    <i class="fas fa-filter filter-select-icon"></i>
-                    <select id="statusFilter" style="height:40px;">
-                        <option value="">All Statuses</option>
-                        <option value="active">Active</option>
-                        <option value="expired">Expired</option>
-                        <option value="lost">Lost</option>
-                        <option value="archived">Archived</option>
-                        <option value="inactive">Inactive</option>
-                    </select>
-                    <i class="fas fa-chevron-down filter-select-arrow"></i>
+        </div>
+        <div class="rfid-view-switch" role="tablist" aria-label="Card directory views">
+            <button type="button" role="tab" id="rfidLiveTab" aria-controls="rfidCardPanel" data-view="active" aria-selected="true">
+                <i class="fas fa-id-card" aria-hidden="true"></i> Live <span class="n"><?= count($tableCards) ?></span>
+            </button>
+            <button type="button" role="tab" id="rfidRetiredTab" aria-controls="rfidCardPanel" data-view="retired" aria-selected="false" tabindex="-1">
+                <i class="fas fa-box-archive" aria-hidden="true"></i> Retired <span class="n"><?= $retiredCount ?></span>
+            </button>
+            <button type="button" role="tab" id="rfidAssistantsTab" aria-controls="rfidCardPanel" data-view="assistants" aria-selected="false" tabindex="-1">
+                <i class="fas fa-user-shield" aria-hidden="true"></i> Assistants <span class="n"><?= $assistantCount ?></span>
+            </button>
+        </div>
+        <div id="rfidCardPanel" role="tabpanel" aria-labelledby="rfidLiveTab">
+            <div class="search-bar">
+                <div class="search-wrapper">
+                    <i class="fas fa-search" aria-hidden="true"></i>
+                    <input type="search" id="rfidSearch" aria-label="Search cards" placeholder="Search student, student number or UID">
+                    <button class="search-clear" type="button" id="searchClear" aria-label="Clear search" hidden><i class="fas fa-times" aria-hidden="true"></i></button>
                 </div>
-                <button type="button" id="rfidDistributionBtn" data-rd-open class="btn btn-secondary" title="Prepare a reviewable card distribution plan">
-                    <i class="fas fa-wand-magic-sparkles" style="color:#2563eb;"></i> Distribution Assistant
-                </button>
-                <button type="button" id="resetFilterBtn" class="btn btn-light"><i class="fas fa-undo"></i> Reset</button>
+                <div class="search-actions">
+                    <div class="filter-select-wrapper" id="rfidStatusWrap">
+                        <select id="statusFilter" data-native aria-label="Filter by card status">
+                            <option value="">All statuses</option>
+                            <option value="active">Active</option>
+                            <option value="expired">Expired</option>
+                            <option value="lost">Lost</option>
+                            <option value="archived">Archived</option>
+                            <option value="inactive">Inactive</option>
+                        </select>
+                    </div>
+                    <button type="button" id="resetFilterBtn" class="btn btn-secondary"><i class="fas fa-rotate-left" aria-hidden="true"></i> Reset filters</button>
+                </div>
             </div>
-        </div>
-
-        <div id="aiRfidInterpretation" style="display:none;padding:10px 14px;background:#eef4ff;border:1px solid #bfdbfe;border-radius:10px;margin-bottom:14px;">
-            <i class="fas fa-brain" style="color:#2563eb;"></i>
-            <span id="aiRfidExplanation" style="color:#1e40af;margin-left:8px;font-size:13px;"></span>
-        </div>
-
-    <!-- Assigned / Status Cards Table -->
-    <div class="rfid-table-wrapper">
-        <div class="rfid-table-header">
-            <!-- No count badge here on purpose. The switch already carries both
-                 counts, and the stat row above already carries the total; a third
-                 number made the header read "10" under a "11 TOTAL CARDS" tile,
-                 which looked like a bug rather than a scope difference. -->
-            <h3><i class="fas fa-credit-card" style="color:#2563eb;"></i> Cards</h3>
-            <div class="rfid-view-switch" role="tablist" aria-label="Which cards to show">
-                <button type="button" role="tab" data-view="active" aria-selected="true">
-                    <i class="fas fa-id-card"></i> Live
-                    <span class="n" id="rfidCountActive"><?= count($tableCards) ?></span>
-                </button>
-                <button type="button" role="tab" data-view="retired" aria-selected="false"
-                        class="<?= $retiredCount === 0 ? 'is-empty' : '' ?>">
-                    <i class="fas fa-box-archive"></i> Retired
-                    <span class="n" id="rfidCountRetired"><?= $retiredCount ?></span>
-                </button>
+            <div id="aiRfidInterpretation" style="display:none;">
+                <i class="fas fa-brain" aria-hidden="true"></i>
+                <span id="aiRfidExplanation"></span>
             </div>
-        </div>
-        <div class="rfid-table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th style="width:40px;">#</th>
-                    <th>Card UID</th>
-                    <th>Student</th>
-                    <th>ID Number</th>
-                    <th>QR</th>
-                    <th>Issued</th>
-                    <th>Expiry</th>
-                    <th>Status</th>
-                    <th style="text-align: center;">Actions</th>
-                </tr>
-            </thead>
-            <tbody id="rfidTableBody">
-                <?php if (empty($tableCards) && empty($retiredCards)): ?>
-                    <tr data-empty="both">
-                        <td colspan="9" class="rc-empty">
-                            <i class="fas fa-credit-card"></i>
-                            <p>No cards yet</p>
-                            <span>Assign a card to a student to get started.</span>
+            <div class="rfid-table-wrapper">
+            <div class="rfid-table-wrap">
+            <table aria-label="RFID card directory">
+                <thead>
+                    <tr>
+                        <th scope="col">Student</th>
+                        <th scope="col">Card details</th>
+                        <th scope="col">Validity</th>
+                        <th scope="col">Status</th>
+                        <th scope="col">Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="rfidTableBody">
+                    <tr id="rfidEmptyRow" hidden>
+                        <td colspan="5" class="rc-empty">
+                            <i class="fas fa-id-card" aria-hidden="true"></i>
+                            <p id="rfidEmptyTitle"></p><span id="rfidEmptyHint"></span>
                         </td>
                     </tr>
-                <?php else: ?>
-                    <?php if (empty($tableCards)): ?>
-                        <tr data-empty="active">
-                            <td colspan="9" class="rc-empty">
-                                <i class="fas fa-credit-card"></i>
-                                <p>No live cards</p>
-                                <span>Cards in use appear here.</span>
-                            </td>
-                        </tr>
-                    <?php endif; ?>
-                    <?php if (empty($retiredCards)): ?>
-                        <tr data-empty="retired">
-                            <td colspan="9" class="rc-empty">
-                                <i class="fas fa-box-archive"></i>
-                                <p>No retired cards</p>
-                                <span>Cards marked lost, archived or inactive collect here.</span>
-                            </td>
-                        </tr>
-                    <?php endif; ?>
-                <?php endif; ?>
-                <?php foreach (array_merge($tableCards, $retiredCards) as $cardIndex => $card):
+                <?php foreach (array_merge($tableCards, $retiredCards) as $card):
                         $isRetired = in_array($card['status'], $RETIRED_STATUSES, true);
+                        $assistant = $isKioskAssistant($card);
                         $initials = '';
                         if (!empty($card['student_name'])) {
                             $names = explode(' ', $card['student_name']);
@@ -1558,7 +1678,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                         $avatarUrl = storedFileDiskPath($card['photo_path'] ?? '')
                             ? $APP_ROOT . 'api/student-photo.php?student_id=' . (int)$card['student_id'] : '';
                     ?>
-                        <tr data-card='<?= htmlspecialchars(json_encode($card), ENT_QUOTES, 'UTF-8') ?>'
+                        <tr class="<?= $assistant ? 'rfid-assistant-row' : '' ?>" data-status="<?= htmlspecialchars($card['status'], ENT_QUOTES) ?>" data-assistant="<?= $assistant ? '1' : '0' ?>" data-uid="<?= htmlspecialchars($card['card_uid'], ENT_QUOTES) ?>" data-card='<?= htmlspecialchars(json_encode($card), ENT_QUOTES, 'UTF-8') ?>'
                             data-retired="<?= $isRetired ? '1' : '0' ?>"
                             data-id="<?= (int)$card['id'] ?>"
                             data-student-id="<?= (int)($card['student_id'] ?? 0) ?>"
@@ -1572,14 +1692,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                             data-expiry="<?= htmlspecialchars($card['id_expiry_date'] ?? $card['expiry_date'] ?? '', ENT_QUOTES) ?>"
                             data-qr="<?= htmlspecialchars(resolveStudentQrUrl($card['qr_code_path'] ?? '', $APP_ROOT), ENT_QUOTES) ?>"
                             data-student-number="<?= htmlspecialchars($card['student_number'] ?? '', ENT_QUOTES) ?>">
-                            <td style="color:#94a3b8;font-size:13px;font-weight:600;"><?= $cardIndex + 1 ?></td>
-                            <td>
-                                <div class="card-uid-display">
-                                    <span class="chip"><i class="fas fa-microchip"></i></span>
-                                    <?= htmlspecialchars($card['card_uid']) ?>
-                                </div>
-                            </td>
-                            <td>
+                            <td class="rfid-col-student">
                                 <?php if (!empty($card['student_id'])): ?>
                                     <div class="student-info">
                                         <?php // Both are always rendered; the photo simply
@@ -1596,20 +1709,19 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                                         <div>
                                             <div class="student-name"><?= htmlspecialchars($card['student_name']) ?></div>
                                             <div class="student-detail"><?= htmlspecialchars($card['student_number']) ?></div>
+                                            <?php if ($assistant): ?><span class="rfid-assistant-badge"><i class="fas fa-user-shield" aria-hidden="true"></i> Student assistant</span><?php endif; ?>
                                         </div>
                                     </div>
                                 <?php else: ?>
                                     <span class="unassigned-text">Unassigned</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
-                                <?php if (!empty($card['student_id_number'])): ?>
-                                    <span style="font-family:ui-monospace,Consolas,monospace;font-size:12px;font-weight:600;color:#2563eb;background:#eff6ff;padding:3px 8px;border-radius:6px;"><?= htmlspecialchars($card['student_id_number']) ?></span>
-                                <?php else: ?>
-                                    <span style="color:#94a3b8;font-size:12px;">&mdash;</span>
-                                <?php endif; ?>
-                            </td>
-                            <td>
+                            <td class="rfid-col-card">
+                                <div class="rfid-card-facts">
+                                    <div class="rfid-card-identifiers">
+                                        <code aria-label="Card UID"><?= htmlspecialchars($card['card_uid']) ?></code>
+                                        <small><?= !empty($card['student_id_number']) ? 'School ID ' . htmlspecialchars($card['student_id_number']) : 'School ID pending' ?></small>
+                                    </div>
                                 <?php // Branch on the RESOLVED url, not on qr_code_path.
                                       // The column can hold a filename that is not on this
                                       // host - uploads/ is gitignored, so a database that
@@ -1624,22 +1736,26 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                                       // bundled QR library draws it from the student id.
                                       // The onerror is kept as a second line of defence for
                                       // a file deleted between render and click. ?>
-                                <?php $qrUrl = resolveStudentQrUrl($card['qr_code_path'] ?? '', $APP_ROOT); ?>
-                                <?php if ($qrUrl !== ''): ?>
-                                    <img class="qr-thumb" src="<?= htmlspecialchars($qrUrl) ?>" alt="QR"
-                                         onerror="this.onerror=null;this.classList.add('qr-auto');this.removeAttribute('data-qr-student-id');generateQrThumbFallback(this);"
-                                         onclick="showQrModal(this)"
-                                         data-name="<?= htmlspecialchars($card['student_name'] ?? '', ENT_QUOTES) ?>"
-                                         data-id="<?= htmlspecialchars($card['student_number'] ?? '', ENT_QUOTES) ?>">
-                                <?php elseif (!empty($card['student_id'])): ?>
-                                    <img class="qr-thumb qr-auto" data-qr-student-id="<?= (int)$card['student_id'] ?>" data-qr-name="<?= htmlspecialchars($card['student_name'] ?? '', ENT_QUOTES) ?>" data-qr-number="<?= htmlspecialchars($card['student_number'] ?? '', ENT_QUOTES) ?>" alt="QR" style="cursor:pointer;" onclick="showQrModal(this)">
-                                <?php else: ?>
-                                    <span style="color:#94a3b8;font-size:12px;">&mdash;</span>
-                                <?php endif; ?>
+                                <?php $qrUrl = empty($card['student_id']) ? resolveStudentQrUrl($card['qr_code_path'] ?? '', $APP_ROOT) : ''; ?>
+                                    <?php if ($qrUrl !== '' || !empty($card['student_id'])): ?>
+                                        <button class="rfid-qr-action" type="button" aria-label="Show verification QR" onclick="showQrModal(this.querySelector('img'))">
+                                            <?php if ($qrUrl !== ''): ?>
+                                                <img class="qr-thumb" src="<?= htmlspecialchars($qrUrl) ?>" alt=""
+                                                     onerror="this.onerror=null;this.classList.add('qr-auto');this.removeAttribute('data-qr-student-id');generateQrThumbFallback(this);"
+                                                     data-name="<?= htmlspecialchars($card['student_name'] ?? '', ENT_QUOTES) ?>"
+                                                     data-id="<?= htmlspecialchars($card['student_number'] ?? '', ENT_QUOTES) ?>">
+                                            <?php else: ?>
+                                                <img class="qr-thumb qr-auto" data-qr-student-id="<?= (int)$card['student_id'] ?>"
+                                                     data-qr-name="<?= htmlspecialchars($card['student_name'] ?? '', ENT_QUOTES) ?>"
+                                                     data-qr-number="<?= htmlspecialchars($card['student_number'] ?? '', ENT_QUOTES) ?>" alt="">
+                                            <?php endif; ?>
+                                        </button>
+                                    <?php endif; ?>
+                                </div>
                             </td>
-                            <td><?= $card['issued_date'] ? date('M d, Y', strtotime($card['issued_date'])) : '&mdash;' ?></td>
-                            <td>
-                                <?= $card['expiry_date'] ? date('M d, Y', strtotime($card['expiry_date'])) : '&mdash;' ?>
+                            <td class="rfid-col-validity">
+                                <div class="rfid-card-validity"><strong><?= $card['expiry_date'] ? 'Expires ' . date('M d, Y', strtotime($card['expiry_date'])) : 'No expiry on file' ?></strong>
+                                <?php if ($card['issued_date']): ?><small>Issued <?= date('M d, Y', strtotime($card['issued_date'])) ?></small><?php endif; ?></div>
                                 <?php
                                     $daysLeft = null;
                                     if ($card['expiry_date']) {
@@ -1650,15 +1766,27 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                                     <span class="expiry-warning"><i class="fas fa-clock"></i> <?= round($daysLeft) ?> days</span>
                                 <?php endif; ?>
                             </td>
-                            <td>
+                            <td class="rfid-col-status">
                                 <span class="status-badge <?= htmlspecialchars($card['status']) ?>">
                                     <span class="status-dot"></span>
                                     <?= ucfirst(htmlspecialchars($card['status'])) ?>
                                 </span>
                             </td>
-                            <td>
+                            <td class="rfid-col-actions">
                                 <div class="action-group">
-                                    <button class="action-btn view" onclick="viewIdCard(this)" title="View ID Card">
+                                    <?php
+                                    $assistGranted = !empty($card['assist_owner_id']);
+                                    if ($mayManageAssist && array_key_exists('assist_owner_id', $card)
+                                        && ($assistGranted || rfidAssistEligible($card))):
+                                    ?>
+                                        <button type="button" class="rfid-assist-action" data-rfid-assist
+                                            data-card="<?= (int) $card['id'] ?>"
+                                            data-enable="<?= $assistGranted ? '0' : '1' ?>"
+                                            data-student="<?= htmlspecialchars((string) $card['student_name'], ENT_QUOTES, 'UTF-8') ?>">
+                                            <?= $assistGranted ? 'Revoke Assist' : 'Grant Assist' ?>
+                                        </button>
+                                    <?php endif; ?>
+                                    <button class="action-btn view" onclick="viewIdCard(this)" title="View ID card" aria-label="View ID card">
                                         <i class="fas fa-id-card"></i>
                                     </button>
                                     <?php // Archive and Delete are gone: the Edit modal is now the one
@@ -1666,7 +1794,7 @@ body[data-page="rfid"] td.rc-empty span{display:block}
                                           // Hard delete stays available on the unassigned pool below,
                                           // which is a different operation - clearing bad stock, not
                                           // retiring a card somebody holds. ?>
-                                    <button class="action-btn edit" onclick="openEditModal(<?= (int)$card['id'] ?>)" title="<?= $isRetired ? 'Edit retired card' : 'Edit' ?>">
+                                    <button class="action-btn edit" onclick="openEditModal(<?= (int)$card['id'] ?>)" title="Edit card" aria-label="Edit card">
                                         <i class="fas fa-pen"></i>
                                     </button>
                                 </div>
@@ -1679,9 +1807,10 @@ body[data-page="rfid"] td.rc-empty span{display:block}
     </div>
 
     <div class="table-footer">
-            <div class="info-text">Showing <strong id="showingCount"><?= count($tableCards) ?></strong> of <strong id="totalCount"><?= count($tableCards) ?></strong> <span id="totalCountNoun">live cards</span></div>
+            <div class="info-text" role="status">Showing <strong id="showingCount"><?= count($tableCards) ?></strong> of <strong id="totalCount"><?= count($tableCards) ?></strong> <span id="totalCountNoun">live cards</span></div>
         </div>
-</div><!-- /search-table-container -->
+</div>
+</section><!-- /rfid-workspace -->
 
     <!-- Available Card Pool -->
     <?php if (!empty($poolCards)): ?>
@@ -2261,102 +2390,102 @@ const viewSwitch = document.querySelector('.rfid-view-switch');
 const countNoun = document.getElementById('totalCountNoun');
 
 let rfidView = 'active';
-
-// Statuses that live in the retired group. Must match $RETIRED_STATUSES in PHP.
 const RFID_RETIRED_STATUSES = ['lost', 'archived', 'inactive'];
-
 const RFID_VIEW_COPY = {
-    active:  { noun: 'live cards' },
-    retired: { noun: 'retired cards' }
+    active: {
+        noun: 'live cards', description: 'Manage assigned cards and review their validity.',
+        empty: 'No live cards', hint: 'Assigned cards appear here.'
+    },
+    retired: {
+        noun: 'retired cards', description: 'Review cards marked lost, archived, or inactive.',
+        empty: 'No retired cards', hint: 'Cards marked lost, archived, or inactive appear here.'
+    },
+    assistants: {
+        noun: 'assistant cards', description: 'These students can use their authorized RFID cards to approve kiosk ID checks.',
+        empty: 'No student assistants yet', hint: 'An administrator can grant Assist from an eligible card in Live.'
+    }
 };
 
-// Cards carry data-retired="1" when they are lost, archived or inactive. Both
-// groups share one table body so there is a single row template and a single
-// search pass; the view decides which group is visible. Retiring through the
-// Edit modal sets the status, so after the reload the card has moved groups on
-// its own - there is no separate archive step to forget.
 function applyRfidSearch() {
-    if (!rfidTableBody) return;
-    const query = (rfidSearchInput?.value || '').trim().toLowerCase();
-    const filterStatus = statusFilter?.value || '';
-    const wantRetired = rfidView === 'retired';
-    const rows = rfidTableBody.querySelectorAll('tr[data-card]');
+    const query = rfidSearchInput.value.trim().toLowerCase();
+    searchClearBtn.hidden = !query;
+    const filterStatus = rfidView === 'assistants' ? '' : statusFilter.value;
     let visible = 0;
     let inView = 0;
-    rows.forEach(row => {
-        const data = (row.getAttribute('data-card') || '').toLowerCase();
-        const rowRetired = row.getAttribute('data-retired') === '1';
-        if (rowRetired === wantRetired) inView++;
-        let match = (rowRetired === wantRetired);
-        if (match && query) match = data.indexOf(query) !== -1;
-        if (match && filterStatus) match = data.indexOf('"status":"' + filterStatus + '"') !== -1;
-        row.style.display = match ? '' : 'none';
-        if (match) visible++;
+    rfidTableBody.querySelectorAll('tr[data-card]').forEach(row => {
+        const data = row.dataset;
+        const eligible = rfidView === 'assistants' ? data.assistant === '1' : data.retired === (rfidView === 'retired' ? '1' : '0');
+        if (eligible) inView++;
+        const matches = eligible && (!filterStatus || data.status === filterStatus)
+            && (!query || [data.name, data.uid, data.studentNumber, data.idnumber].some(value => value.toLowerCase().includes(query)));
+        row.hidden = !matches;
+        if (matches) visible++;
     });
-
-    // The empty-state rows belong to a view, so show only the relevant one.
-    rfidTableBody.querySelectorAll('tr[data-empty]').forEach(r => {
-        const kind = r.getAttribute('data-empty');
-        const applies = kind === 'both' || (wantRetired ? kind === 'retired' : kind === 'active');
-        r.style.display = applies ? '' : 'none';
-    });
-
-    if (showingCount) showingCount.textContent = visible;
-    if (totalCountEl) totalCountEl.textContent = inView;
+    const empty = document.getElementById('rfidEmptyRow');
+    empty.hidden = visible !== 0;
+    document.getElementById('rfidEmptyTitle').textContent = inView ? 'No cards match these filters' : RFID_VIEW_COPY[rfidView].empty;
+    document.getElementById('rfidEmptyHint').textContent = inView ? 'Change your search or reset the filters.' : RFID_VIEW_COPY[rfidView].hint;
+    showingCount.textContent = visible;
+    totalCountEl.textContent = inView;
 }
 
 function setRfidView(view) {
-    rfidView = view;
-    // The segments are the only place the state is shown. The heading stays
-    // "Cards" and the badge stays the total, so nothing else has to relabel.
-    if (viewSwitch) {
-        viewSwitch.querySelectorAll('button[data-view]').forEach(btn => {
-            const on = btn.getAttribute('data-view') === view;
-            btn.setAttribute('aria-selected', on ? 'true' : 'false');
-            btn.tabIndex = on ? 0 : -1;
-        });
+    rfidView = Object.hasOwn(RFID_VIEW_COPY, view) ? view : 'active';
+    viewSwitch.querySelectorAll('button[data-view]').forEach(btn => {
+        const active = btn.dataset.view === rfidView;
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        if (active) document.getElementById('rfidCardPanel').setAttribute('aria-labelledby', btn.id);
+    });
+    countNoun.textContent = RFID_VIEW_COPY[rfidView].noun;
+    document.getElementById('rfidViewDescription').textContent = RFID_VIEW_COPY[rfidView].description;
+    document.getElementById('rfidStatusWrap').hidden = rfidView === 'assistants';
+    if (rfidView === 'assistants' || (statusFilter.value && RFID_RETIRED_STATUSES.includes(statusFilter.value) !== (rfidView === 'retired'))) {
+        statusFilter.value = '';
     }
-    if (countNoun) countNoun.textContent = RFID_VIEW_COPY[view].noun;
+    const url = new URL(location.href);
+    if (rfidView === 'active') url.searchParams.delete('view');
+    else url.searchParams.set('view', rfidView);
+    history.replaceState(history.state, '', url);
     applyRfidSearch();
 }
 
-if (viewSwitch) {
-    viewSwitch.addEventListener('click', e => {
-        const btn = e.target.closest('button[data-view]');
-        if (btn) setRfidView(btn.getAttribute('data-view'));
-    });
-    // Left/right arrows move between segments, as a tablist should.
-    viewSwitch.addEventListener('keydown', e => {
-        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        e.preventDefault();
-        const next = rfidView === 'active' ? 'retired' : 'active';
-        setRfidView(next);
-        const btn = viewSwitch.querySelector('button[data-view="' + next + '"]');
-        if (btn) btn.focus();
-    });
-}
-if (rfidSearchInput) rfidSearchInput.addEventListener('input', applyRfidSearch);
-if (statusFilter) statusFilter.addEventListener('change', () => {
-    // Picking a retired status while looking at live cards would show an empty
-    // table, so follow the filter into the view that actually holds them.
-    const s = statusFilter.value;
-    if (RFID_RETIRED_STATUSES.includes(s) && rfidView === 'active') setRfidView('retired');
-    else applyRfidSearch();
+viewSwitch.addEventListener('click', event => {
+    const button = event.target.closest('button[data-view]');
+    if (button) setRfidView(button.dataset.view);
 });
-if (resetFilterBtn) resetFilterBtn.addEventListener('click', () => {
-    if (rfidSearchInput) rfidSearchInput.value = '';
-    if (statusFilter) statusFilter.value = '';
-    setRfidView('active');
-    rfidSearchInput && rfidSearchInput.focus();
+viewSwitch.addEventListener('keydown', event => {
+    const offsets = {ArrowRight: 1, ArrowLeft: -1};
+    if (!Object.hasOwn(offsets, event.key) && !['Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const tabs = [...viewSwitch.querySelectorAll('button[data-view]')];
+    const current = tabs.findIndex(button => button.dataset.view === rfidView);
+    const index = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+        : (current + offsets[event.key] + tabs.length) % tabs.length;
+    setRfidView(tabs[index].dataset.view);
+    tabs[index].focus();
 });
-if (searchClearBtn) {
-    searchClearBtn.addEventListener('click', () => {
-        if (rfidSearchInput) rfidSearchInput.value = '';
-        applyRfidSearch();
-    });
-}
-// Apply once on load so the counts and the view agree with the server-rendered rows.
-setRfidView('active');
+rfidSearchInput.addEventListener('input', applyRfidSearch);
+statusFilter.addEventListener('change', () => {
+    const status = statusFilter.value;
+    if (status) {
+        const view = RFID_RETIRED_STATUSES.includes(status) ? 'retired' : 'active';
+        if (view !== rfidView) { setRfidView(view); return; }
+    }
+    applyRfidSearch();
+});
+resetFilterBtn.addEventListener('click', () => {
+    rfidSearchInput.value = '';
+    statusFilter.value = '';
+    applyRfidSearch();
+    rfidSearchInput.focus();
+});
+searchClearBtn.addEventListener('click', () => {
+    rfidSearchInput.value = '';
+    applyRfidSearch();
+    rfidSearchInput.focus();
+});
+setRfidView(new URLSearchParams(location.search).get('view') || 'active');
 
 // Assignment workspace handlers live in js/assign-card.js.
 function closeEditModal(){document.getElementById('editModal').classList.remove('active');document.body.style.overflow='';}
@@ -2872,7 +3001,8 @@ function generateQrDataUrl(studentId) {
     if (typeof qrcode === 'undefined') return '';
     try {
         const qr = qrcode(0, 'M');
-        qr.addData('https://registrar.bcpsms2.com/verify-student.php?student_id=' + encodeURIComponent(studentId || ''));
+        if (!Number.isInteger(Number(studentId)) || Number(studentId) <= 0) return '';
+        qr.addData(<?= json_encode(app_public_url('verify-student.php?student_id='), JSON_HEX_TAG) ?> + encodeURIComponent(studentId));
         qr.make();
         return qr.createDataURL(8, 8);
     } catch (e) { return ''; }
@@ -2937,7 +3067,7 @@ function viewIdCard(btn) {
     cap.textContent = 'Scan to verify'; cap.classList.remove('ok');
     qrImg.style.display = 'block';
     idCardData.qrData = generateQrDataUrl(d.studentId);
-    if (d.qr) {
+    if (d.qr && !idCardData.qrData) {
         qrImg.onerror = function () { this.onerror = null; if (idCardData.qrData) { this.src = idCardData.qrData; cap.classList.add('ok'); } };
         qrImg.onload = function () { cap.classList.add('ok'); };
         qrImg.src = normalizePhotoPath(d.qr);
@@ -3061,4 +3191,57 @@ document.getElementById('qrModalOverlay')?.addEventListener('click', function(e)
 <script type="application/json" id="assignStudentsData"><?= json_encode($students,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
 <script src="../js/assign-card.js?v=20261111-1"></script>
 <script src="../js/register-cards.js?v=20261111-2"></script>
+<?php if ($mayManageAssist): ?>
+<dialog id="rfidAssistDialog" aria-labelledby="rfidAssistTitle" style="width:min(28rem,calc(100% - 2rem));border:1px solid #b7cdf0;border-radius:16px;padding:24px;color:#102b59">
+    <h2 id="rfidAssistTitle"></h2>
+    <p id="rfidAssistStudent"></p>
+    <p id="rfidAssistDescription"></p>
+    <p id="rfidAssistError" role="status"></p>
+    <form method="dialog" style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="submit" class="btn btn-secondary">Cancel</button>
+        <button type="button" class="btn btn-primary" id="rfidAssistSave"></button>
+    </form>
+</dialog>
+<script>
+(() => {
+    const dialog = document.getElementById('rfidAssistDialog');
+    const title = document.getElementById('rfidAssistTitle');
+    const student = document.getElementById('rfidAssistStudent');
+    const description = document.getElementById('rfidAssistDescription');
+    const error = document.getElementById('rfidAssistError');
+    const save = document.getElementById('rfidAssistSave');
+    let card;
+    document.addEventListener('click', event => {
+        const button = event.target.closest('[data-rfid-assist]');
+        if (!button || dialog.open) return;
+        card = button.dataset;
+        const enable = card.enable === '1';
+        title.textContent = save.textContent = enable ? 'Grant Kiosk Assist' : 'Revoke Kiosk Assist';
+        student.textContent = card.student;
+        description.textContent = enable
+            ? 'This RFID card can approve pending manual ID checks at the queue kiosk. Each issued ticket is logged.'
+            : 'This RFID card will lose permission to approve manual ID checks.';
+        error.textContent = '';
+        dialog.showModal();
+    });
+    save.addEventListener('click', async () => {
+        save.disabled = true;
+        try {
+            const response = await fetch('../api/rfid.php?action=kiosk-assist&id=' + encodeURIComponent(card.card), {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
+                body: JSON.stringify({enabled: card.enable === '1'})
+            });
+            const result = await response.json();
+            if (!result.success) {error.textContent = result.message || 'Unable to update Kiosk Assist.'; return;}
+            window.location.reload();
+        } catch {
+            error.textContent = 'Unable to update Kiosk Assist. Try again.';
+        } finally {
+            save.disabled = false;
+        }
+    });
+})();
+</script>
+<?php endif; ?>
 <?php include '../includes/footer.php'; ?>

@@ -1,16 +1,48 @@
-<div class="ar-toolbar aw-card">
- <form method="get"><input type="hidden" name="view" value="review"><label>Academic period<select name="term" onchange="this.form.submit()">
- <?php foreach ($years as $year): foreach ($SEMESTERS as $semester): $value=$year.' '.$semester; ?><option value="<?= htmlspecialchars($value) ?>" <?= $value === $termCanonical ? 'selected' : '' ?>><?= htmlspecialchars(termLabel($year,$semester)) ?></option><?php endforeach; endforeach; ?>
- </select></label></form>
- <label>Program<select id="arProgram"><option value="">All programs</option><?php foreach(array_unique(array_column($sectionGates,'program')) as $course): ?><option><?= htmlspecialchars($course) ?></option><?php endforeach; ?></select></label>
- <label>Review status<select id="arStatus"><option value="">All statuses</option><option value="ready">Ready for review</option><option value="waiting">Needs attention</option><option value="accepted">Accepted</option></select></label>
- <label>Search<input id="arSearch" type="search" placeholder="Search program or section…"></label>
-</div>
-<div class="ar-summary" id="arSummary" aria-live="polite"></div>
-<section class="aw-card ar-submissions"><div class="aw-table-head"><div><h2>Term submissions</h2><p>Acceptance verifies the record, not whether every student passed.</p></div></div>
- <div class="aw-table-scroll"><table class="aw-table"><thead><tr><th>Program / section</th><th>Records received</th><th>Issues</th><th>Review status</th><th>Action</th></tr></thead><tbody id="arRows"></tbody></table></div>
- <p id="arEmpty" class="aw-empty" hidden>No section submissions match these filters. Students without an assigned section remain available in Student history.</p>
+<section id="awReview" hidden aria-labelledby="awIncomingTitle">
+    <div class="aw-note">
+        <span class="aw-heading-icon"><i class="fas fa-layer-group" aria-hidden="true"></i></span>
+        <div><strong><?= $publishedCampuses ? 'Published term placements available' : 'Awaiting published term rosters' ?></strong>
+            <p><?= $publishedCampuses
+                ? 'Compare received grades with the published campus and section for this period. Subject registration data is required for completeness checks and bulk acceptance.'
+                : 'Incoming grades can be inspected below. Campus and section come from the published Enrollment and Class Scheduling roster for this period.' ?></p>
+        </div>
+    </div>
+    <div class="aw-card">
+        <div class="aw-table-head"><div><h2 id="awIncomingTitle">Incoming grades</h2><p>Inspect received subjects and their source for the selected period.</p></div></div>
+        <div class="aw-filters">
+            <label>Find a receipt<input id="awReceiptSearch" type="search" placeholder="Search student, source, or section"></label>
+            <label>Campus<select id="awReceiptCampus"><option value="">All campuses</option><option value="quezon-city">Quezon City</option><option value="bulacan">Bulacan</option><option value="unmatched">Campus not matched</option></select></label>
+        </div>
+        <div class="aw-table-scroll" tabindex="0" role="region" aria-label="Incoming grade records">
+            <table class="aw-table"><thead><tr><th scope="col">Student</th><th scope="col">Term placement</th><th scope="col">Grades received</th><th scope="col">Action</th></tr></thead><tbody>
+            <?php foreach ($incomingRows as $receipt):
+                $student = $receipt['student'];
+                $placement = $receipt['placement'];
+                $campus = $placement ? ($placement['campus'] === 'bulacan' ? 'Bulacan' : 'Quezon City') : '';
+                $sectionLabel = $placement ? trim($placement['program'].' · '.$placement['section'], ' ·') : '';
+            ?>
+                <tr data-aw-receipt data-campus="<?= htmlspecialchars($placement['campus'] ?? 'unmatched') ?>" data-search="<?= htmlspecialchars(implode(' ', [$student['name'], $student['number'], $sectionLabel, $campus, $receipt['source']])) ?>">
+                    <td><strong><?= htmlspecialchars($student['name']) ?></strong><small><?= htmlspecialchars($student['number']) ?></small></td>
+                    <td><strong><?= htmlspecialchars($sectionLabel ?: $receipt['match']) ?></strong><?php if ($placement): ?><small><?= htmlspecialchars($campus.' · '.$receipt['match'].' · Masterlist v'.$publishedCampuses[$placement['campus']]) ?></small><?php endif; ?></td>
+                    <td><span class="aw-badge <?= $receipt['demo'] ? 'amber' : '' ?>"><?= $receipt['demo'] ? 'Demo · ' : '' ?><?= $receipt['subjects'] ? $receipt['subjects'].' subject rows' : 'Awaiting source records' ?></span><?php if ($receipt['source']): ?><small><?= htmlspecialchars($receipt['source']) ?></small><?php endif; ?></td>
+                    <td><button class="aw-view ah-view" type="button" data-view="<?= (int) $student['id'] ?>" data-aw-selected-term>Inspect term <i class="fas fa-arrow-right" aria-hidden="true"></i></button></td>
+                </tr>
+            <?php endforeach; ?>
+            </tbody></table>
+        </div>
+        <p class="aw-empty" id="awReceiptEmpty" <?= $incomingRows ? 'hidden' : '' ?>><?= $incomingRows ? 'No receipts match your filters.' : 'Awaiting source records for this period.' ?></p>
+        <div class="aw-table-foot" id="awReceiptCount" role="status"><?= count($incomingRows) ?> records</div>
+    </div>
 </section>
-<section class="aw-card ar-detail" id="arDetail" hidden aria-labelledby="arDetailTitle"></section>
-<p class="ar-footnote">Review is grouped by the current program and section. Academic period: <?= htmlspecialchars(termLabel($sy,$sem)) ?>.</p>
-<script type="application/json" id="arData"><?= json_encode(array_values($sectionGates), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
+
+<section id="awCorrections" class="aw-card" hidden aria-labelledby="awCorrectionsTitle">
+    <div class="aw-table-head">
+        <div><h2 id="awCorrectionsTitle">Correction queue</h2><p>Follow up on incomplete or disputed records for the selected period.</p></div>
+        <a class="btn btn-light" href="academic-validation.php"><i class="fas fa-clipboard-check" aria-hidden="true"></i> Open Academic Validation</a>
+    </div>
+    <div class="aw-note aw-inline-note"><i class="fas fa-circle-info" aria-hidden="true"></i><p>Review remarks are saved locally. Forwarding to the source department is awaiting integration.</p></div>
+    <div class="aw-table-scroll" tabindex="0" role="region" aria-label="Correction queue">
+        <table class="aw-table"><thead><tr><th scope="col">Student</th><th scope="col">Review result</th><th scope="col">Latest remarks</th><th scope="col">Reviewer</th></tr></thead><tbody id="awCorrectionRows"></tbody></table>
+    </div>
+    <p id="awCorrectionState" class="aw-empty" role="status">Loading corrections…</p>
+</section>

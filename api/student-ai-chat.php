@@ -109,7 +109,7 @@ $intents = [
     ],
     'health' => [
         ['health', 'medical', 'clinic', 'blood type', 'bmi'],
-        'This portal does not hold health records - the clinic portal and every health record were removed. Bring medical concerns to the school clinic directly.',
+        'Health log entries are maintained in a restricted registrar workspace. Bring medical concerns to the school clinic directly.',
     ],
     'contact' => [
         ['contact', 'office', 'registrar', 'staff', 'where', 'address', 'phone'],

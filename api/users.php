@@ -17,7 +17,6 @@ require_once __DIR__ . '/../shared/csrf_guard.php';
 require_once __DIR__ . '/../shared/functions.php';
 require_once __DIR__ . '/../shared/password_policy.php';
 require_once __DIR__ . '/../shared/auth_security.php';
-require_once __DIR__ . '/../shared/registrar_vision.php';
 requireCsrf();
 
 if (!isLoggedIn()) {
@@ -107,17 +106,6 @@ if ($method === 'POST') {
         exit;
     }
 
-    $photo = (string) ($input['identity_photo'] ?? '');
-    if ($photo === '' || ($input['identity_photo_confirmed'] ?? false) !== true) {
-        echo json_encode(['success' => false, 'photo_error' => true, 'message' => 'Add a 2×2 ID photo and confirm it belongs to this user.']);
-        exit;
-    }
-    $checked = registrarVisionPhotoCheck($photo);
-    if (!$checked['ok']) {
-        echo json_encode(['success' => false, 'photo_error' => true, 'message' => $checked['message']]);
-        exit;
-    }
-
     $db->beginTransaction();
     try {
         $id = $db->insert('users', [
@@ -131,16 +119,15 @@ if ($method === 'POST') {
         'updated_at'    => date('Y-m-d H:i:s'),
     ]);
 
-        saveUserIdentityPhoto($db, $id, $checked);
         writeAuditActivity($db, $_SESSION['user_id'], 'user_create', null, 'users', $id, null, [
             'full_name' => $fullName, 'email' => strtolower($email), 'role' => $role,
-            'is_active' => true, 'photo_on_file' => true,
+            'is_active' => true,
         ]);
         $db->commit();
     } catch (Throwable $e) {
         $db->rollBack();
         error_log('[user-create] ' . get_class($e));
-        echo json_encode(['success' => false, 'message' => 'The account and ID photo could not be saved.']);
+        echo json_encode(['success' => false, 'message' => 'The account could not be saved.']);
         exit;
     }
     echo json_encode(['success' => true, 'message' => 'User created.', 'data' => ['id' => $id]]);
@@ -247,19 +234,6 @@ if ($method === 'PUT' || $method === 'PATCH') {
         $studentId = $newStudentId;
     }
 
-    $checked = null;
-    if (!empty($input['identity_photo'])) {
-        if (($input['identity_photo_confirmed'] ?? false) !== true) {
-            echo json_encode(['success' => false, 'photo_error' => true, 'message' => 'Confirm this ID photo belongs to the user.']);
-            exit;
-        }
-        $checked = registrarVisionPhotoCheck((string) $input['identity_photo']);
-        if (!$checked['ok']) {
-            echo json_encode(['success' => false, 'photo_error' => true, 'message' => $checked['message']]);
-            exit;
-        }
-    }
-
     $db->beginTransaction();
     try {
         $previous = $db->fetchOne('SELECT full_name, role, student_id FROM users WHERE id=? FOR UPDATE', [$id]);
@@ -272,12 +246,6 @@ if ($method === 'PUT' || $method === 'PATCH') {
             'student_id' => $studentId,
             'updated_at' => date('Y-m-d H:i:s'),
         ], 'id = ?', [$id]);
-        if ($checked) {
-            $hadPhoto = (bool) $db->fetchColumn('SELECT COUNT(*) FROM user_identity_photos WHERE user_id=?', [$id]);
-            saveUserIdentityPhoto($db, $id, $checked);
-            writeAuditActivity($db, $_SESSION['user_id'], 'user_photo_update', null, 'users', $id,
-                ['photo_on_file' => $hadPhoto], ['photo_on_file' => true, 'operation' => $hadPhoto ? 'Replaced' : 'Added']);
-        }
         $changed = array_keys(array_filter($after, static fn($value, $key) => $value !== $before[$key], ARRAY_FILTER_USE_BOTH));
         if ($changed) {
             $keys = array_flip($changed);

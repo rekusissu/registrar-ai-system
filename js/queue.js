@@ -164,6 +164,101 @@
     if (PAGE === 'kiosk') {
         var cardInput = document.getElementById('cardInput');
         var activeScreen = 'tap';
+        const scanScreen = document.getElementById('screen-scan');
+        const pinForm = document.getElementById('kioskPinForm');
+        const pinInput = document.getElementById('kioskPinInput');
+        const pinSubmit = document.getElementById('kioskPinSubmit');
+        const assistButton = document.getElementById('kioskScanHelp');
+        const cancelButton = document.getElementById('kioskScanCancel');
+        let scanTimer;
+        let scanAttempt = 0;
+        let assistStep = null;
+        let assistRequest = null;
+
+        function assistCall(action, payload) {
+            return fetch(API + '?action=' + action, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
+                body: JSON.stringify(payload),
+                signal: AbortSignal.timeout(8000)
+            }).then(response => response.json());
+        }
+
+        function clearAssist() {
+            if (assistRequest) assistCall('kiosk_assist_cancel', {request: assistRequest}).catch(() => {});
+            assistRequest = assistStep = null;
+            delete scanScreen.dataset.assistStage;
+            document.getElementById('kioskAssistSteps').hidden = true;
+        }
+
+        function assistPrompt(message) {
+            scanScreen.dataset.assistStage = assistStep;
+            document.getElementById('kioskAssistSteps').hidden = assistStep !== 'assistant';
+            pinInput.value = '';
+            pinForm.hidden = true;
+            assistButton.hidden = assistStep !== 'retry';
+            document.getElementById('kioskScanTitle').textContent = 'Manual ID check';
+            document.getElementById('kioskScanStatus').textContent = message;
+            cardInput?.focus();
+        }
+
+        async function startAssist(uid) {
+            const run = scanAttempt;
+            pendingUid = uid;
+            assistStep = 'opening';
+            assistPrompt('Preparing the manual ID check…');
+            try {
+                const result = await assistCall('kiosk_assist_start', {
+                    uid, txn_type: laneChoice.txn_type, priority_group: laneChoice.priority_group
+                });
+                if (run !== scanAttempt || activeScreen !== 'scan') {
+                    if (result.request) assistCall('kiosk_assist_cancel', {request: result.request}).catch(() => {});
+                    return;
+                }
+                if (!result.ok || !result.request) {
+                    retryAssist(result.message || 'The manual ID check could not start.');
+                    return;
+                }
+                assistRequest = result.request;
+                assistStep = 'assistant';
+                resetScanTimeout(60000);
+                assistPrompt('Show your ID, then have a different authorized student assistant tap their RFID card.');
+            } catch {
+                if (run !== scanAttempt || activeScreen !== 'scan') return;
+                retryAssist('Could not start the manual ID check. Try again.');
+            }
+        }
+
+        function retryAssist(message) {
+            clearAssist();
+            assistStep = 'retry';
+            resetScanTimeout();
+            assistPrompt(message);
+        }
+
+        function requestPin() {
+            clearAssist();
+            pinForm.hidden = assistButton.hidden = false;
+            pinInput.value = '';
+            document.getElementById('kioskScanTitle').textContent = 'Enter your kiosk PIN';
+            document.getElementById('kioskScanStatus').textContent = 'Use the six-digit PIN you set in Student Portal.';
+            pinInput.focus();
+            resetScanTimeout();
+        }
+
+        function confirmParentId() {
+            const dialog = document.getElementById('kioskParent');
+            return new Promise(resolve => {
+                dialog.addEventListener('close', () => resolve(dialog.returnValue === 'continue'), {once: true});
+                dialog.returnValue = '';
+                dialog.showModal();
+            });
+        }
+
+        function resetScanTimeout(timeout = 30000) {
+            clearTimeout(scanTimer);
+            scanTimer = setTimeout(laneCancel, timeout);
+        }
         var boardTimer = null;
         var standingTimer = null;
         var submitting = false;
@@ -172,13 +267,21 @@
 
         function show(screen) {
             clearTimeout(returnTimer);
+            if (activeScreen === 'scan' && screen !== 'scan') {
+                clearTimeout(scanTimer);
+                scanAttempt++;
+                pinInput.value = '';
+                clearAssist();
+                if (screen !== 'result') pendingUid = null;
+            }
             activeScreen = screen;
-            var screens = ['tap', 'result', 'board', 'standing', 'pick', 'closed'];
+            var screens = ['tap', 'result', 'board', 'standing', 'pick', 'closed', 'scan'];
             screens.forEach(function (s) {
                 var el = document.getElementById('screen-' + s);
                 if (!el) return;
                 var on = (s === screen);
                 el.style.display = on ? 'block' : 'none';
+                if (s === 'scan') el.hidden = !on;
                 // A class, not a style attribute, so the closed sign's
                 // entrance animation can key off it. Matching on
                 // `[style*="display: none"]` would be reading the browser's
@@ -196,7 +299,7 @@
             else if (boardTimer) { boardTimer.stop(); boardTimer = null; }
             // Back to the tap prompt: put the reader's focus back, or the
             // next tap is swallowed by whatever the last click left focused.
-            if (screen === 'tap' && cardInput) cardInput.focus();
+            if (screen === 'tap') cardInput?.focus();
         }
 
         function returnToTap(ms) {
@@ -214,12 +317,11 @@
 //   step 1  WHAT   service | claim
 //   step 2  WHO    student | priority
 //
-// The two combine into exactly one of the four desks. Keeping the
+// Service and lane select one of the four desks. Keeping the
 // questions separate (rather than four buttons) is what makes a
 // mis-tap recoverable in one press instead of four.
 var LANE_STEPS = [
     {
-        key: 'txn_type',
         step: '1',
         question: 'What do you need?',
         sub: 'Choose one to continue.',
@@ -239,33 +341,28 @@ var LANE_STEPS = [
         ]
     },
     {
-        key: 'priority_group',
         step: '2',
         question: 'Are you a priority client?',
         sub: 'Choose the one that applies to you.',
         choices: [
-            // TONE IS THE BUG THAT MATTERED HERE.
-            //
-            // "Student" was tagged tone:'service', so it rendered in the same
-            // blue as Service on step 1 - on a screen where Service is not one
-            // of the options. The colour was encoding the wrong dimension:
-            // blue meant "service desk", but this step is asking about
-            // priority, not about the desk. A student glancing at the board
-            // saw a blue chip on step 2 and had no way to know blue meant
-            // something different there.
-            //
-            // Each step now colours by ITS OWN dimension: step 1 by desk
-            // (service / claim), step 2 by priority (student / priority).
-            // The colour means one thing within the screen you are looking
-            // at.
             { tone: 'student', title: 'Student',
               meta: 'Joining as a regular student.',
               value: 'student' },
             { tone: 'priority', title: 'Priority',
-              meta: 'PWD · Senior citizen · Pregnant',
+              meta: 'PWD, senior citizen, pregnant, or parent / guardian.',
+              value: 'priority' }
+        ]
+    },
+    {
+        step: '3',
+        question: 'Who is using the Priority lane?',
+        sub: 'Parents and guardians must present a valid ID at the registrar.',
+        choices: [
+            { tone: 'priority', title: 'Priority student',
+              meta: 'PWD, senior citizen, or pregnant.',
               value: 'priority' },
             { tone: 'priority', title: 'Parent / Guardian',
-              meta: 'Present a valid ID to the registrar.',
+              meta: 'Join the Priority lane with an in-person ID check.',
               value: 'parent' }
         ]
     }
@@ -308,33 +405,44 @@ function renderLaneStep() {
     // worse than no control at all.
     back.style.display = '';
     document.getElementById('laneBackLabel').textContent =
-        laneStep === 0 ? 'Cancel' : LANE_STEPS[0].question;
+        laneStep === 0 ? 'Cancel' : 'Back';
     back.classList.toggle('is-cancel', laneStep === 0);
 }
 
 async function pickLane(value) {
     if (document.querySelector('.vision-dialog[open]')) return;
-    var cfg = LANE_STEPS[laneStep];
-    laneChoice[cfg.key] = value;
-
-    if (laneStep < LANE_STEPS.length - 1) {
-        laneStep++;
+    if (laneStep === 0) {
+        laneChoice.txn_type = value;
+        laneStep = 1;
         renderLaneStep();
         return;
     }
-    const uid = pendingUid;
-    const isParent = value === 'parent';
-    if (isParent && !(await window.confirmKioskParent())) return;
-    if (!isParent && window.verifyKioskFace && !(await window.verifyKioskFace(uid))) {
-        if (pendingUid === uid) laneCancel();
+    if (laneStep === 1 && value === 'priority') {
+        laneStep = 2;
+        renderLaneStep();
         return;
     }
-    if (pendingUid !== uid) return;
-    if (isParent) laneChoice.priority_group = 'priority';
+    laneChoice.priority_group = laneStep === 2 ? 'priority' : 'student';
+    const uid = pendingUid;
+    const isParent = value === 'parent';
+    const existingAttempt = scanAttempt;
+    if (isParent && !(await confirmParentId())) return;
+    if (activeScreen !== 'pick' || pendingUid !== uid || scanAttempt !== existingAttempt) return;
+    if (scanScreen) {
+        if (isParent) {
+            submitJoin(uid, true);
+            return;
+        }
+        scanAttempt++;
+        show('scan');
+        requestPin();
+        return;
+    }
     submitJoin(uid, isParent);
 }
 
 function laneCancel() {
+    scanAttempt++;
     // Abandon the join and hand the kiosk back.
     //
     // Without this, a student who tapped their card by mistake, or who
@@ -483,21 +591,44 @@ function showLanePicker(uid) {
     show('pick');
 }
 
-function submitJoin(uid, isParent) {
+function submitJoin(uid, isParent, assistantUid = null, pin = null) {
     if (!uid || submitting) return;
     submitting = true;
-    if (window.KioskUI) { show('result'); window.KioskUI.busy(); }
+    if (window.KioskUI && !assistantUid && pin === null) { show('result'); window.KioskUI.busy(); }
+    if (pin !== null) {
+        pinSubmit.disabled = assistButton.disabled = cancelButton.disabled = true;
+        document.getElementById('kioskScanStatus').textContent = 'Checking your PIN…';
+    }
+    if (assistantUid) assistPrompt('Checking assistant card…');
     if (cardInput) cardInput.value = '';
     fetchJson(API + '?action=join', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content
+        },
         body: JSON.stringify({
             card_uid: uid,
             txn_type: laneChoice.txn_type || 'service',
             priority_group: laneChoice.priority_group || 'student',
-            parent_id_check: Boolean(isParent)
+            parent_id_check: Boolean(isParent),
+            ...(pin === null ? {} : {pin}),
+            ...(assistantUid ? {assistant_uid: assistantUid, assist_request: assistRequest} : {})
         })
     }).then(function (d) {
+        if (assistantUid && d.code === 'assist_denied' && activeScreen === 'scan' && assistStep === 'assistant') {
+            assistPrompt(d.message);
+            return;
+        }
+        if (assistantUid && d.code === 'assist_expired' && activeScreen === 'scan') {
+            retryAssist(d.message);
+            return;
+        }
+        if (pin !== null && d.code?.startsWith('pin_') && activeScreen === 'scan') {
+            document.getElementById('kioskScanStatus').textContent = d.message;
+            pinInput.focus();
+            return;
+        }
         if (isParent && d.data) d.data.parent_id_check = true;
         renderResult(d);
         returnToTap(d.success || d.code === 'cooldown' ? 7000 : 4500);
@@ -508,8 +639,11 @@ function submitJoin(uid, isParent) {
         reportQueueError(e, 'kiosk join');
         renderResult({ success: false, message: shortReason(e), code: 'network' });
         returnToTap(4500);
-    }).finally(function () { submitting = false; if (window.KioskUI) window.KioskUI.ready(); }
-    );
+    }).finally(function () {
+        submitting = false;
+        if (pin !== null) pinSubmit.disabled = assistButton.disabled = cancelButton.disabled = false;
+        if (window.KioskUI) window.KioskUI.ready();
+    });
 }
 
         function renderResult(d) {
@@ -704,38 +838,64 @@ function submitJoin(uid, isParent) {
 
         function bindKiosk() {
             function beginTap(uid) {
-                if (!uid || submitting || activeScreen === 'pick') return;
-                // The picker comes BEFORE the join. A tap while the queue
-                // is closed must not open a picker that leads to a
-                // guaranteed failure — it goes straight to the sign.
+                if (!uid || uid.length > 50 || submitting || activeScreen === 'pick') return;
                 if (queueClosed) {
-                    showClosed(closedInfo && closedInfo.reason, null,
-                        closedInfo && closedInfo.at);
+                    showClosed(closedInfo && closedInfo.reason, null, closedInfo && closedInfo.at);
                     return;
                 }
-                showLanePicker(uid);
+                if (activeScreen === 'tap' || activeScreen === 'result') {
+                    showLanePicker(uid);
+                } else if (activeScreen === 'scan' && assistStep === 'assistant') {
+                    if (uid === pendingUid) {
+                        assistPrompt('Your own RFID card cannot approve this check. Ask another authorized assistant to tap their card.');
+                        return;
+                    }
+                    submitJoin(pendingUid, false, uid);
+                }
             }
 
-            // RFID keystroke capture: hidden input types the UID, Enter submits
+            if (scanScreen) {
+                cancelButton.addEventListener('click', laneCancel);
+                assistButton.addEventListener('click', () => {
+                    if (pendingUid && !submitting) void startAssist(pendingUid);
+                });
+                pinForm.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (submitting || !/^[0-9]{6}$/.test(pinInput.value)) return;
+                    const pin = pinInput.value;
+                    pinInput.value = '';
+                    resetScanTimeout();
+                    submitJoin(pendingUid, false, null, pin);
+                });
+                pinInput.addEventListener('input', () => { pinInput.value = pinInput.value.replace(/\D/g, '').slice(0, 6); });
+                pinForm.querySelector('.kiosk-pin-keypad').addEventListener('click', event => {
+                    if (submitting) return;
+                    const button = event.target.closest('button');
+                    if (button?.hasAttribute('data-pin-delete')) pinInput.value = pinInput.value.slice(0, -1);
+                    else if (button?.dataset.pinDigit && pinInput.value.length < 6) pinInput.value += button.dataset.pinDigit;
+                });
+                document.addEventListener('visibilitychange', () => {
+                    if (document.hidden && activeScreen === 'scan') laneCancel();
+                });
+            }
+
+            // Keyboard-wedge readers may use Enter, Tab, or no suffix. Wait for the full UID.
             if (cardInput) {
-                cardInput.addEventListener('keydown', function (e) {
-                    if (e.key === 'Enter') {
-                        e.preventDefault();
-                        var uid = cardInput.value.trim();
-                        cardInput.value = '';
-                        if (uid) beginTap(uid);
+                function readCard() {
+                    clearTimeout(partialReadTimer);
+                    const uid = cardInput.value.trim();
+                    cardInput.value = '';
+                    if (uid) beginTap(uid);
+                }
+                cardInput.addEventListener('keydown', event => {
+                    if ((event.key === 'Enter' || event.key === 'Tab') && cardInput.value.trim()) {
+                        event.preventDefault();
+                        readCard();
                     }
                 });
-                cardInput.addEventListener('input', function () {
+                cardInput.addEventListener('input', () => {
                     clearTimeout(partialReadTimer);
-                    if (cardInput.value.length > 0 && cardInput.value.length < 10) partialReadTimer = setTimeout(function () { if (!submitting && activeScreen === 'result' && cardInput.value.length < 10) { cardInput.value = ''; show('tap'); } }, 4000);
-                    if (window.KioskUI && cardInput.value.length > 0 && cardInput.value.length < 10 && !submitting && activeScreen !== 'pick' && !queueClosed) { show('result'); window.KioskUI.reading(); }
-                    // A reader may not send Enter; submit when 10 digits are buffered
-                    if (cardInput.value.length >= 10) {
-                        var uid = cardInput.value.trim();
-                        cardInput.value = '';
-                        beginTap(uid);
-                    }
+                    partialReadTimer = setTimeout(readCard, 160);
                 });
             }
             document.querySelectorAll('.q-tab-btn').forEach(function (b) {
@@ -793,7 +953,7 @@ function submitJoin(uid, isParent) {
         // probe's benefit, not for the application's.
         window.queueKioskShow = show;
         window.queueKioskClosed = showClosed;
-        window.queueKioskRetry = function () { if (pendingUid && !submitting) showLanePicker(pendingUid); else laneCancel(); };
+        window.queueKioskRetry = function () { if (pendingUid && !submitting && !queueClosed) showLanePicker(pendingUid); else laneCancel(); };
         window.queueKioskMessage = closedMessageFor;
         window.queueKioskLanePicker = showLanePicker;
 
@@ -930,11 +1090,12 @@ function submitJoin(uid, isParent) {
 // can never disagree about which day is on screen.
 var histDate = null;
 var lastSettings = null;
+var waitingMarkup = null;
 
 function timeLabel(t) {
     if (!t) return '';
     var s = String(t);
-    var d = new Date(s.indexOf(' ') > 0 ? s.replace(' ', 'T') : s);
+    var d = new Date(/^\d{2}:\d{2}/.test(s) ? '2000-01-01T' + s : s.replace(' ', 'T'));
     if (isNaN(d.getTime())) return '';
     var h = d.getHours();
     var m = d.getMinutes();
@@ -962,7 +1123,10 @@ function renderOpenState(d) {
     var btnOff = document.getElementById('btnCutOff');
     var btnOn = document.getElementById('btnReopen');
     var s = d.settings || {};
-    var hours = timeLabel(s.opens_time) + ' – ' + timeLabel(s.closes_time);
+    var opens = timeLabel(s.opens_time);
+    var closes = timeLabel(s.closes_time);
+    var hours = opens && closes && Number(s.cutoff_enabled) !== 0 ? ' · ' + opens + '–' + closes : '';
+    bar.classList.remove('is-loading');
 
     if (d.queue_closed) {
         bar.classList.add('is-closed');
@@ -981,7 +1145,7 @@ function renderOpenState(d) {
     } else {
         bar.classList.remove('is-closed');
         txt.textContent = 'Open';
-        sub.textContent = 'Taking numbers ' + hours + '.'
+        sub.textContent = 'Issuing tickets' + hours + '.'
             + (s.max_daily_taps
                 ? ' ' + s.issued_today + ' of ' + s.max_daily_taps + ' issued today.'
                 : '');
@@ -1085,7 +1249,7 @@ function render(data) {
             });
 
             var nsWinLbl = document.getElementById('nsWinLabel');
-            if (nsWinLbl) nsWinLbl.textContent = d.my_window ? '— Window ' + d.my_window : '';
+            if (nsWinLbl) nsWinLbl.textContent = d.my_window ? 'Window ' + d.my_window : '';
 
             // Window summary — all desks at a glance, so a registrar can see
             // which windows are free without switching the selector.
@@ -1099,7 +1263,7 @@ function render(data) {
                     // desks needs to know which desk this is without
                     // switching the selector to find out.
                     wh2 += '<div class="win-chip ' + laneTone(slot.txn_type, slot.priority_group)
-                        + (s ? ' busy' : ' idle') + '" title="Window ' + slot.window + ' — ' + esc(slot.label || '') + '">' +
+                        + (s ? ' busy' : ' idle') + (String(slot.window) === String(d.my_window) ? ' is-current' : '') + '" title="Window ' + slot.window + ' — ' + esc(slot.label || '') + '">' +
                         '<span class="wc-n">W' + slot.window + '</span>' +
                         '<span class="wc-lane">' + esc(slot.label || '') + '</span>' +
                         (s ? '<span class="wc-t">' + esc(s.display_number) + '</span>' +
@@ -1117,23 +1281,19 @@ function render(data) {
                     document.getElementById('nsEmpty').style.display = 'none';
                     document.getElementById('nsContent').style.display = 'block';
                     document.getElementById('nsNumber').textContent = d.serving.display_number;
-                    document.getElementById('nsName').textContent = d.serving.student_name
-                        + (d.serving.parent_id_check ? ' · Ask for parent / guardian ID' : '');
+                    document.getElementById('nsName').textContent = d.serving.student_name;
+                    document.getElementById('nsParentCheck').hidden = !d.serving.parent_id_check;
                     document.getElementById('nsNumber2').textContent = d.serving.student_number || '—';
                     document.getElementById('nsCourse').textContent = d.serving.course || '—';
-                    document.getElementById('nsElapsed').textContent = d.serving.called_at
-                        ? elapsed(d.serving.called_at) : '—';
-                    var nsWin = document.getElementById('nsWindow');
-                    if (nsWin) { var w = d.serving.counter || 1; nsWin.textContent = 'Window ' + w; nsWin.parentElement.style.display = ''; }
+                    var duration = elapsed(d.serving.called_at);
+                    document.getElementById('nsElapsed').textContent = duration === '—' ? '' : 'Called ' + duration + ' ago';
                     document.getElementById('nsSkip').dataset.ticketId = d.serving.ticket_id;
                     document.getElementById('nsComplete').dataset.ticketId = d.serving.ticket_id;
                     var btnCall = document.getElementById('btnCallNext');
                     if (btnCall) btnCall.style.display = 'none';
                 } else {
-                    document.getElementById('nsEmpty').style.display = 'block';
+                    document.getElementById('nsEmpty').style.display = '';
                     document.getElementById('nsContent').style.display = 'none';
-                    var nsWin2 = document.getElementById('nsWindow');
-                    if (nsWin2) nsWin2.parentElement.style.display = 'none';
                     var btnCall2 = document.getElementById('btnCallNext');
                     if (btnCall2) btnCall2.style.display = '';
                 }
@@ -1144,29 +1304,34 @@ function render(data) {
             if (tbody) {
                 var html = '';
                 if (!(d.waiting || []).length) {
-                    html = '<tr class="empty-state-row"><td colspan="8" style="height:60vh;text-align:center;"><div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;"><i class="fas fa-people-group" style="font-size:40px;color:#cbd5e1;margin-bottom:12px;"></i><p style="font-size:15px;font-weight:600;color:#64748b;margin:0 0 4px;">No students waiting</p><span style="font-size:13px;color:#94a3b8;">Tickets appear here when students tap at the kiosk</span></div></td></tr>';
+                    html = '<tr class="q-empty-row"><td colspan="5"><div class="q-table-empty"><span class="q-empty-icon" aria-hidden="true"><i class="fas fa-people-group"></i></span><p>No tickets waiting</p><small>New kiosk tickets will appear here.</small></div></td></tr>';
                 } else {
                     (d.waiting || []).forEach(function (w) {
                         html += '<tr>' +
-                            '<td><span class="chip blue">#' + w.position + '</span></td>' +
-                            '<td><strong>' + esc(w.display_number) + '</strong></td>' +
-                            '<td><div class="student-info"><div class="student-avatar blue">' + esc((w.student_name || '?').charAt(0).toUpperCase()) + '</div><div><div class="student-name">' + esc(w.student_name) + '</div></div></div></td>' +
+                            '<td><strong class="q-table-ticket">' + esc(w.display_number) + '</strong><small>Position ' + esc(w.position) + '</small></td>' +
+                            '<td><strong class="q-table-name">' + esc(w.student_name) + '</strong><small>' +
+                                esc([w.student_number, w.course].filter(Boolean).join(' · ') || '—') + '</small></td>' +
                             '<td>' + laneChip(w.txn_type, w.priority_group) +
-                                (w.parent_id_check ? '<br><small>Parent / Guardian · Valid ID required</small>' : '') +
-                              (w.window ? ' <span style="font-size:11px;color:#94a3b8;">W' + w.window + '</span>' : '') + '</td>' +
-                            '<td style="font-size:13px;">' + esc(w.student_number || '—') + '</td>' +
-                            '<td style="font-size:13px;color:#64748b;">' + esc(w.course || '—') + '</td>' +
-                            '<td style="font-size:12px;color:#64748b;">' + esc(timeAgo(w.joined_at)) + '</td>' +
-                            '<td style="text-align:center;"><div class="action-group">' +
-                            '<button class="action-btn delete" data-skip="' + w.ticket_id + '" data-name="' + esc(w.student_name) + '" title="Skip (not present)"><i class="fas fa-forward"></i></button>' +
-                            '</div></td></tr>';
+                                (w.window ? '<small>Window ' + esc(w.window) + '</small>' : '') +
+                                (w.parent_id_check ? '<small class="q-id-note">Parent / guardian ID required</small>' : '') + '</td>' +
+                            '<td class="q-wait-time">' + esc(timeAgo(w.joined_at)) + '</td>' +
+                            '<td class="q-row-action"><button type="button" class="action-btn delete" data-skip="' + esc(w.ticket_id) +
+                                '" data-name="' + esc(w.student_name) + '" aria-label="Skip ticket ' + esc(w.display_number) +
+                                '" title="Skip ticket"><i class="fas fa-forward" aria-hidden="true"></i></button></td></tr>';
                     });
                 }
-                tbody.innerHTML = html;
-                // Bind skip buttons
-                tbody.querySelectorAll('button[data-skip]').forEach(function (b) {
-                    b.addEventListener('click', function () { openSkip(b.dataset.skip, b.dataset.name); });
-                });
+                if (waitingMarkup !== html) {
+                    var focused = tbody.contains(document.activeElement) ? document.activeElement : null;
+                    var focusedTicket = focused && focused.dataset.skip;
+                    tbody.innerHTML = html;
+                    waitingMarkup = html;
+                    if (focusedTicket) {
+                        var replacement = Array.from(tbody.querySelectorAll('button[data-skip]')).find(function (button) {
+                            return button.dataset.skip === focusedTicket;
+                        });
+                        (replacement || tbody.closest('.table-responsive')).focus({ preventScroll: true });
+                    }
+                }
             }
 
             // Completed table
@@ -1174,9 +1339,9 @@ function render(data) {
             if (cbody) {
                 var ch = '';
                 if (!(d.completed || []).length) {
-                    ch = '<tr><td colspan="5" class="empty-state"><i class="fas fa-inbox"></i><p>'
+                    ch = '<tr class="q-empty-row"><td colspan="5"><div class="q-table-empty"><span class="q-empty-icon" aria-hidden="true"><i class="fas fa-inbox"></i></span><p>'
                         + (d.is_today ? 'Nothing served yet today' : 'Nothing served on ' + esc(d.history_date))
-                        + '</p></td></tr>';
+                        + '</p></div></td></tr>';
                 } else {
                     // "3h ago" is meaningless for a day that is already over,
                     // so anything but today shows the clock time instead.
@@ -1191,7 +1356,7 @@ function render(data) {
                             '<td><strong>' + esc(c.display_number) + '</strong></td>' +
                             '<td>' + esc(c.student_name) + '</td>' +
                             '<td>' + laneChip(c.txn_type, c.priority_group) + '</td>' +
-                            '<td><span class="pill ' + (c.status === 'completed' ? 'active' : 'inactive') + '">' + esc(ucfirst(c.status)) + '</span></td>' +
+                            '<td><span class="pill ' + (c.status === 'completed' ? 'active' : 'inactive') + '">' + esc(c.status === 'no_show' ? 'No-show' : ucfirst(c.status)) + '</span></td>' +
                             '<td style="font-size:12px;color:#64748b;">' + esc(when(c.served_at)) + '</td></tr>';
                     });
                 }
@@ -1245,6 +1410,10 @@ function render(data) {
         window.queueCloseSkip = closeSkip;
 
         function bindConsole() {
+            document.getElementById('waitingBody').addEventListener('click', function (event) {
+                var button = event.target.closest('button[data-skip]');
+                if (button) openSkip(button.dataset.skip, button.dataset.name);
+            });
             var btnCall = document.getElementById('btnCallNext');
             if (btnCall) btnCall.addEventListener('click', function () {
                 btnCall.disabled = true;
@@ -1320,7 +1489,10 @@ function render(data) {
                 + (histDate ? '&date=' + encodeURIComponent(histDate) : '');
             fetchJson(url).then(function (d) {
                 if (d.success && d.data) render(d.data);
-            }).catch(function (e) { reportQueueError(e, 'serving console state'); });
+            }).catch(function (e) {
+                reportQueueError(e, 'serving console state');
+                if (!lastSettings) document.getElementById('openBarText').textContent = 'Queue status unavailable';
+            });
         }
 
         // Persist window selection

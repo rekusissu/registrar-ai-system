@@ -202,7 +202,7 @@ include '../includes/sidebar.php';
                           // that cannot exist - a 404 and a broken image. resolveStudentQrUrl()
                           // returns '' for that, and the qr-auto branch draws the QR from the
                           // student id with the bundled library instead. ?>
-                    <?php $qrUrl = resolveStudentQrUrl($i['qr_code_path'] ?? '', $APP_ROOT); ?>
+                    <?php $qrUrl = empty($i['student_id']) ? resolveStudentQrUrl($i['qr_code_path'] ?? '', $APP_ROOT) : ''; ?>
                     <td><?php if ($qrUrl !== ''): ?><img class="qr-thumb" src="<?= htmlspecialchars($qrUrl) ?>" alt="QR" onclick="showQrModal(this)" data-name="<?= htmlspecialchars($i['student_name'], ENT_QUOTES) ?>" data-id="<?= htmlspecialchars($i['student_number'], ENT_QUOTES) ?>"><?php elseif (!empty($i['student_id'])): ?><img class="qr-thumb qr-auto" data-qr-student-id="<?= (int)$i['student_id'] ?>" data-qr-name="<?= htmlspecialchars($i['student_name'], ENT_QUOTES) ?>" data-qr-number="<?= htmlspecialchars($i['student_number'], ENT_QUOTES) ?>" alt="QR" style="cursor:pointer;" onclick="showQrModal(this)"><?php else: ?>—<?php endif; ?></td>
                     <td><div class="action-group">
                         <button class="action-btn view" onclick="viewCard(this)" title="View ID Card"><i class="fas fa-id-card"></i></button>
@@ -437,7 +437,8 @@ function initialsOf(name) {
 function generateQrDataUrl(studentId) {
     try {
         const qr = qrcode(0, 'M');
-        qr.addData('https://registrar.bcpsms2.com/verify-student.php?student_id=' + encodeURIComponent(studentId || ''));
+        if (!Number.isInteger(Number(studentId)) || Number(studentId) <= 0) return '';
+        qr.addData(<?= json_encode(app_public_url('verify-student.php?student_id='), JSON_HEX_TAG) ?> + encodeURIComponent(studentId));
         qr.make();
         return qr.createDataURL(8, 8);
     } catch (e) {
@@ -523,7 +524,7 @@ function viewCard(btn) {
     cap.classList.remove('ok');
     qrImg.style.display = 'block';
     currentCardData.qrData = generateQrDataUrl(d.studentId);
-    if (d.qr) {
+    if (d.qr && !currentCardData.qrData) {
         qrImg.onerror = function () { this.onerror = null; if (currentCardData.qrData) { this.src = currentCardData.qrData; cap.classList.add('ok'); } };
         qrImg.onload = function () { cap.classList.add('ok'); };
         qrImg.src = normalizePhotoPath(d.qr);

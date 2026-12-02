@@ -327,7 +327,7 @@ $page_description = 'Student status monitoring and activity tracker';
 $body_page = 'status-tracker';
 $APP_ROOT   = '../';
 $ACTIVE_NAV = 'tracker';
-$extra_css = ['status-tracker.css', 'status-workflow.css', 'status-desk-v2.css'];
+$extra_css = ['status-tracker.css', 'status-workflow.css', 'status-desk-v2.css', 'record-dialogs.css'];
 include '../includes/header.php';
 include '../includes/sidebar.php';
 $header_title       = 'Status Tracker';
@@ -439,12 +439,12 @@ $header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"
 <?php endforeach; ?>
 <?php if(!$students): ?><tr><td colspan="5"><div class="sv-empty"><i class="fas fa-user-magnifying-glass"></i><strong>No students found</strong><p>Try a different search or clear the filters.</p><a href="status-tracker.php">Clear filters</a></div></td></tr><?php endif; ?>
 </tbody></table></div><footer class="sv-pagination"><span><?= $matchedTotal ? ($offset+1).'–'.min($offset+$PER_PAGE,$matchedTotal).' of '.number_format($matchedTotal).' students' : 'No matching students' ?></span><div><?php if($pageNum>1): ?><a href="<?= htmlspecialchars($dirUrl(['page'=>$pageNum-1])) ?>">Previous</a><?php endif; ?><span>Page <?= $pageNum ?> of <?= $totalPages ?></span><?php if($pageNum<$totalPages): ?><a href="<?= htmlspecialchars($dirUrl(['page'=>$pageNum+1])) ?>">Next</a><?php endif; ?></div></footer></section>
-<div class="st-drawer" id="stDrawer" role="dialog" aria-modal="true" aria-labelledby="stDrawerTitle" hidden>
+<div class="st-drawer rc-scan-overlay" id="stDrawer" role="dialog" aria-modal="true" aria-labelledby="stDrawerTitle" hidden>
   <div class="st-drawer-scrim" onclick="closeDrawer()"></div>
   <div class="st-drawer-panel">
-    <div class="st-drawer-head">
+    <div class="st-drawer-head rc-head">
       <h2 id="stDrawerTitle"><i class="fas fa-magnifying-glass"></i> <span id="stDrawerLabel">Check</span></h2>
-      <button type="button" class="st-drawer-x" onclick="closeDrawer()" aria-label="Close results"><i class="fas fa-xmark"></i></button>
+      <button type="button" class="st-drawer-x rc-close" onclick="closeDrawer()" aria-label="Close results"><i class="fas fa-xmark"></i></button>
     </div>
     <div class="st-drawer-body" id="stDrawerBody">
       <div class="st-loading"><i class="fas fa-spinner fa-spin"></i> Reading records&hellip;</div>
@@ -454,18 +454,24 @@ $header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"
 </main>
 
 <!-- History Modal -->
-<div class="st-modal-overlay sv-review-modal" id="studentModal" role="dialog" aria-modal="true" aria-labelledby="modalName">
-  <div class="st-modal">
-    <div class="st-modal-header">
-      <div class="st-modal-header-info">
-        <div id="modalAvatar" class="st-modal-header-avatar" style="background:var(--brand-500)"></div>
-        <div><div class="st-modal-header-name" id="modalName"></div><div class="st-modal-header-num" id="modalNumber"></div></div>
+<div class="st-modal-overlay sv-review-modal rc-overlay" id="studentModal" data-tw-ready="1" role="dialog" aria-modal="true" aria-labelledby="modalName">
+  <div class="st-modal rc-card rc-status">
+    <header class="st-modal-header rc-head">
+      <div class="st-modal-header-info rc-brand">
+        <div id="modalAvatar" class="st-modal-header-avatar rc-symbol" aria-hidden="true"></div>
+        <div class="rc-title">
+          <span class="rc-kicker">Student standing</span>
+          <h2 class="st-modal-header-name" id="modalName"></h2>
+          <p class="st-modal-header-num" id="modalNumber"></p>
+        </div>
       </div>
       <div class="st-modal-header-actions">
         <button class="st-btn-sm st-btn-apply" id="btnModalCase" onclick="assembleCase()"><i class="fas fa-folder-open"></i> Refresh review</button>
-        <button class="st-modal-close" onclick="closeModal()" aria-label="Close student status history"><i class="fas fa-xmark"></i></button>
+        <button class="st-modal-close rc-close" type="button" onclick="closeModal()" aria-label="Close student status history"><i class="fas fa-xmark"></i></button>
       </div>
-    </div>
+    </header>
+    <div class="rc-status-body">
+    <nav class="st-modal-tabs" aria-label="Student review"><button type="button" class="on" data-st-pane="review" onclick="setStatusPane('review')"><i class="fas fa-address-card"></i> Overview</button><button type="button" data-st-pane="history" onclick="setStatusPane('history')"><i class="fas fa-clock-rotate-left"></i> History</button><button type="button" data-st-pane="change" onclick="setStatusPane('change')"><i class="fas fa-pen-to-square"></i> Change status</button></nav>
     <!--
       The findings and the evidence they were read from, side by side.
       The note is the only part a language model writes, and it is handed
@@ -474,7 +480,6 @@ $header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"
       the person, with a reason attached.
     -->
     <div class="sv-modal-profile"><div><small>CURRENT STANDING</small><strong id="stCurrentStatus">—</strong></div><div><small>PROGRAM &amp; YEAR</small><strong id="svModalProgram">—</strong></div></div>
-    <nav class="st-modal-tabs" aria-label="Student review"><button type="button" class="on" data-st-pane="review" onclick="setStatusPane('review')"><i class="fas fa-address-card"></i> Overview</button><button type="button" data-st-pane="history" onclick="setStatusPane('history')"><i class="fas fa-clock-rotate-left"></i> History</button><button type="button" data-st-pane="change" onclick="setStatusPane('change')"><i class="fas fa-pen-to-square"></i> Change status</button></nav>
     <div class="st-case" id="modalCase">
       <div class="st-case-head">
         <div class="st-modal-ai-lbl"><i class="fas fa-clipboard-check"></i> Record overview</div>
@@ -548,10 +553,32 @@ $header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"
         </button>
       </div>
     </form>
-    <div class="st-review-footer" id="stReviewFooter"><button type="button" class="st-btn-dismiss" onclick="closeModal()">Close</button><button type="button" class="st-btn-apply" onclick="setStatusPane('change')"><i class="fas fa-pen"></i> Change status</button></div>
+    </div>
+    <div class="st-review-footer rc-foot" id="stReviewFooter"><button type="button" class="st-btn-dismiss" onclick="closeModal()">Close</button><button type="button" class="st-btn-apply" onclick="setStatusPane('change')"><i class="fas fa-pen"></i> Change status</button></div>
   </div>
 </div>
-<div class="st-confirm-overlay" id="stConfirm" hidden role="dialog" aria-modal="true" aria-labelledby="stConfirmTitle"><div class="st-confirm-card"><div class="st-confirm-icon"><i class="fas fa-user-check"></i></div><h2 id="stConfirmTitle">Confirm status change</h2><p id="stConfirmStudent"></p><div class="st-transition"><strong id="stConfirmFrom"></strong><i class="fas fa-arrow-right"></i><strong id="stConfirmTo"></strong></div><div class="st-confirm-reason"><small>Reason for change</small><p id="stConfirmReason"></p></div><p class="st-confirm-note">Saves immediately and records your name in status history.</p><div class="st-confirm-actions"><button type="button" class="st-btn-dismiss" onclick="closeStatusConfirm()">Back</button><button type="button" class="st-btn-apply" id="stConfirmSave" onclick="saveStatusConfirmed()">Confirm &amp; save</button></div><p id="stConfirmError" role="alert"></p></div></div>
+<div class="st-confirm-overlay rc-overlay" id="stConfirm" hidden role="dialog" aria-modal="true" aria-labelledby="stConfirmTitle">
+  <div class="st-confirm-card rc-card rc-confirm">
+    <header class="rc-head">
+      <div class="rc-brand">
+        <span class="rc-symbol"><i class="fas fa-user-check" aria-hidden="true"></i></span>
+        <div class="rc-title"><span class="rc-kicker">Student standing</span><h2 id="stConfirmTitle">Confirm status change</h2></div>
+      </div>
+      <button type="button" class="rc-close" onclick="closeStatusConfirm()" aria-label="Close status confirmation"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+    </header>
+    <div class="rc-confirm-body">
+      <p id="stConfirmStudent"></p>
+      <div class="st-transition"><strong id="stConfirmFrom"></strong><i class="fas fa-arrow-right" aria-hidden="true"></i><strong id="stConfirmTo"></strong></div>
+      <div class="st-confirm-reason"><small>Reason for change</small><p id="stConfirmReason"></p></div>
+      <p class="st-confirm-note">Saves immediately and records your name in status history.</p>
+      <p id="stConfirmError" role="alert"></p>
+    </div>
+    <footer class="st-confirm-actions rc-foot">
+      <button type="button" class="st-btn-dismiss" onclick="closeStatusConfirm()">Back</button>
+      <button type="button" class="st-btn-apply" id="stConfirmSave" onclick="saveStatusConfirmed()">Confirm &amp; save</button>
+    </footer>
+  </div>
+</div>
 
 <script>window.STUDENT_STANDING = <?= json_encode(array_column($db->fetchAll("SELECT id, status FROM students"), 'status', 'id'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;window.STUDENT_PROFILE = <?= json_encode(array_column($db->fetchAll("SELECT id, course, year_level FROM students"),null,'id'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;</script>
 <script src="../js/status-workflow.js?v=20261110-v2"></script>
@@ -883,7 +910,9 @@ if(missedBtn)missedBtn.addEventListener('click',function(){runAI('missed');});
 loadRisks();
 
 /* --- Student Modal --- */
+let statusReviewTrigger;
 window.openStudentModal=function(id,name,number){
+statusReviewTrigger=document.activeElement;
 const modal=document.getElementById('studentModal');
 window._currentModalStudentId=id;
 document.getElementById('modalName').textContent=name;
@@ -907,6 +936,8 @@ const err=document.getElementById('chError');
 if(err)err.textContent='';
 modal.classList.add('show');
 document.body.style.overflow='hidden';
+modal.querySelector('.rc-status-body').scrollTop=0;
+modal.querySelector('.rc-close').focus();
 fetchStudentHistory(id);
 prepareStatusReview(id);
 assembleCase();
@@ -999,6 +1030,7 @@ container.innerHTML=html;
 window.closeModal=function(){
 document.getElementById('studentModal').classList.remove('show');
 document.body.style.overflow='';
+if(statusReviewTrigger?.getClientRects().length)statusReviewTrigger.focus();
 };
 document.getElementById('studentModal').addEventListener('click',function(e){if(e.target===this)closeModal();});
 

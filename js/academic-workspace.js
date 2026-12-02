@@ -1,81 +1,124 @@
 'use strict';
-// The PHP payload supplies canonical term/career GWA calculations.
+
 let awStudent = null;
 let awTerm = null;
 let awPreviousFocus = null;
 const awNumber = value => value == null || value === '' ? '—' : Number(value).toFixed(2);
-function awStatus(term, subjects) {
-    if (term?.accepted_at) return ['Accepted', 'green'];
-    if (!subjects.length) return ['Awaiting submission', 'amber'];
-    if (subjects.some(s => !Number.isFinite(Number(s.final_rating)) || s.final_rating == null || s.final_rating === '' || Number(s.final_rating) < 1 || Number(s.final_rating) > 5)) return ['Needs correction', 'amber'];
-    return ['For review', ''];
-}
+const awLevel = level => /^(?:grade\s*)?(11|12)$/i.test(String(level).trim())
+    ? 'Grade ' + String(level).trim().match(/\d+$/)[0]
+    : (/^\d+$/.test(level) ? 'Year ' + level : level || 'Level not recorded');
+const awPeriod = term => [term.semester ? (/^(summer|midterm)$/i.test(term.semester) ? term.semester : term.semester + ' Semester') : 'Term not specified', term.school_year || 'Year not recorded'];
+const awSubjects = (record, term) => record.careerSubjects[term.record_id] || [];
+
 function awRenderTerm(index) {
     const r = awStudent;
-    const terms = r.career || [];
-    awTerm = terms[index] || {school_year: AH.sy, semester: AH.sem, gwa_live: r.gwa};
-    const key = awTerm.school_year + '|' + awTerm.semester;
-    const subjects = r.careerSubjects[key] || [];
-    const status = awStatus(awTerm, subjects);
-    const included = Number(awTerm.units_live || 0);
-    document.getElementById('awDemoNote').hidden = awTerm.source_system !== 'demo';
-    const recorded = subjects.reduce((sum, s) => sum + Math.max(0, Number(s.units) || 0), 0);
-    document.querySelectorAll('[data-aw-term]').forEach(b => { b.classList.toggle('is-active', Number(b.dataset.awTerm) === index); b.setAttribute('aria-pressed', String(Number(b.dataset.awTerm) === index)); });
-    document.getElementById('awGrades').innerHTML = `<div class="aw-term-heading"><div><h3>${esc(awTerm.semester)} Semester</h3><p>Academic Year ${esc(awTerm.school_year)}</p></div><span class="aw-badge ${status[1]}">${status[0]}</span></div>
-      <div class="aw-totals"><div><small>Units recorded</small><strong>${awNumber(recorded)}</strong></div><div><small>Term GWA${status[0] !== 'Accepted' ? ' · provisional' : ''}</small><strong>${awNumber(awTerm.gwa_live)}</strong></div><div><small>Cumulative GWA · all recorded terms</small><strong>${awNumber(r.careerGwa)}</strong></div></div>
-      <div class="aw-table-scroll"><table class="aw-table"><thead><tr><th>Code</th><th>Subject</th><th>Units</th><th>Final grade</th><th>Remarks</th></tr></thead><tbody>${subjects.length ? subjects.map(s => `<tr><td>${esc(s.subject_code || '—')}</td><td>${esc(s.subject)}</td><td>${awNumber(s.units)}</td><td>${esc(s.final_rating != null && s.final_rating !== '' && Number.isFinite(Number(s.final_rating)) ? awNumber(s.final_rating) : (s.grade || 'Not rated'))}</td><td>${esc(s.grade_status || 'Not recorded')}</td></tr>`).join('') : '<tr><td colspan="5">No subject grades received for this semester.</td></tr>'}</tbody></table></div>
-      <div class="aw-calculation"><strong>GWA calculation</strong><br>${included > 0 ? `${awNumber(included)} included units · Unit-weighted average: ${awNumber(awTerm.gwa_live)}` : 'No numerical grades available for computation.'}${status[0] !== 'Accepted' ? '<br>Unverified or incomplete records must be reviewed before certification.' : ''}</div>
-      ${awTerm.gwa_reported != null && awTerm.gwa_live != null && Math.abs(Number(awTerm.gwa_reported) - Number(awTerm.gwa_live)) > .01 ? `<div class="aw-calculation">Reported GWA ${awNumber(awTerm.gwa_reported)} differs from computed GWA ${awNumber(awTerm.gwa_live)}. Review the source record.</div>` : ''}
-      <div class="aw-record-state">${awTerm.accepted_at ? `Accepted by Registrar · ${esc(awTerm.accepted_at)}` : 'Registrar acceptance has not been recorded for this term.'}</div>
-      <details><summary>Record information</summary><p>${esc(awTerm.source_system || 'Source not recorded')} · ${esc(awTerm.received_at || 'Receipt date not recorded')}</p></details>`;
+    awTerm = r.career[index] || {school_year: AH.sy, semester: AH.sem};
+    const subjects = awSubjects(r, awTerm);
+    const demo = awTerm.source_system === 'demo';
+    const isShs = subjects.some(subject => subject.grading_scale === 'shs')
+        || /^(?:grade\s*)?(11|12)$/i.test(String(awTerm.grade_level || '').trim());
+    const status = demo ? 'Demo record' : (awTerm.accepted_at ? 'Previously accepted' : (subjects.length ? 'Grades on file' : 'Awaiting source records'));
+    const [period, year] = awPeriod(awTerm);
+    document.getElementById('awDemoNote').hidden = !demo;
+    document.querySelectorAll('[data-aw-term]').forEach(button => {
+        const active = Number(button.dataset.awTerm) === index;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+    const statistics = isShs
+        ? [['Subjects on file', subjects.length], ['Grade scale', 'Percentage']]
+        : [['Subjects on file', subjects.length], ['Units included in GWA', awNumber(awTerm.units_live)], ['Term GWA' + (awTerm.accepted_at && !demo ? '' : ' · provisional'), awNumber(awTerm.gwa_live)]];
+    const mismatch = !isShs && awTerm.gwa_reported != null && awTerm.gwa_live != null
+        && Math.abs(Number(awTerm.gwa_reported) - Number(awTerm.gwa_live)) > .01;
+    document.getElementById('awGrades').innerHTML = `
+        <header class="aw-term-heading"><div><p>${esc(year)}</p><h3>${esc(period)}</h3><small>${esc([awTerm.school_name, awTerm.grade_level].filter(Boolean).join(' · '))}</small></div><span class="aw-badge ${demo ? 'amber' : (awTerm.accepted_at ? 'green' : '')}">${status}</span></header>
+        ${subjects.length ? `<div class="aw-totals">${statistics.map(([label,value]) => `<div><small>${esc(label)}</small><strong>${esc(value)}</strong></div>`).join('')}</div>
+        <div class="aw-table-scroll" tabindex="0" role="region" aria-label="Subject results">
+            <table class="aw-table"><thead><tr><th scope="col">Subject</th>${isShs ? '' : '<th scope="col">Units</th>'}<th scope="col">Final grade</th><th scope="col">Recorded result</th></tr></thead><tbody>
+            ${subjects.map(subject => `<tr><td><strong>${esc(subject.subject)}</strong><small>${esc(subject.subject_code || 'No subject code')}</small></td>${isShs ? '' : `<td>${awNumber(subject.units)}</td>`}<td><strong>${esc(subject.final_rating != null && subject.final_rating !== '' ? awNumber(subject.final_rating) : (subject.grade || '—'))}</strong></td><td>${esc(subject.grade_status || 'Not recorded')}</td></tr>`).join('')}
+            </tbody></table>
+        </div>` : '<div class="aw-empty aw-record-empty"><i class="fas fa-inbox" aria-hidden="true"></i><strong>No subject grades received</strong><p>Received grades for this academic period will appear here.</p></div>'}
+        ${mismatch ? `<div class="aw-calculation">Reported GWA ${awNumber(awTerm.gwa_reported)} differs from the computed GWA of ${awNumber(awTerm.gwa_live)}.</div>` : ''}
+        ${awTerm.record_id ? `<details class="aw-record-source"><summary>Source and review details</summary>
+            <dl><div><dt>Source</dt><dd>${esc(awTerm.source_system || 'Not recorded')}</dd></div><div><dt>Last received</dt><dd>${esc(awTerm.received_at || 'Not recorded')}</dd></div><div><dt>Accepted on</dt><dd>${esc(!demo && awTerm.accepted_at || 'Not recorded')}</dd></div></dl>
+        </details>` : ''}`;
     document.getElementById('awPreview').disabled = !subjects.length;
 }
-openRecord = function(studentId) {
+
+openRecord = function(studentId, selectedPeriodOnly = false) {
     const r = rowById(Number(studentId));
     if (!r) return;
     awStudent = r;
     awPreviousFocus = document.activeElement;
-    const sheet = document.getElementById('recordSheet');
-    document.getElementById('awIdentity').innerHTML = `<div class="aw-person"><span class="aw-avatar">${esc(AH.initials[r.id] || '?')}</span><div><strong>${esc(r.name)}</strong><small>${esc(r.number || 'No student number')}</small></div></div><p><small>Current program</small>${esc(r.program || 'Not recorded')}</p><p><small>Current year level</small>${esc(r.level ? 'Year ' + r.level : 'Not recorded')}</p>`;
-    document.getElementById('awPeriods').innerHTML = '<h3>Academic periods</h3>' + (r.career.length ? r.career.map((t, i) => `<button type="button" data-aw-term="${i}" aria-pressed="false">${esc(t.semester)} Semester<small>${esc(t.school_year)} · ${t.accepted_at ? 'Accepted' : 'Not accepted'}</small></button>`).join('') : '<p>No historical terms on file.</p>');
-    const initial = r.career.findIndex(t => t.school_year === AH.sy && t.semester === AH.sem);
-    awRenderTerm(initial >= 0 ? initial : Math.max(0, r.career.length - 1));
-    sheet.hidden = false;
+    document.getElementById('awIdentity').innerHTML = `<div class="aw-person"><span class="aw-avatar" aria-hidden="true">${esc(AH.initials[r.id] || '?')}</span><div><strong>${esc(r.name)}</strong><small>${esc(r.number || 'No student number')}</small></div></div><p>${esc(r.program || 'Program not recorded')}<small>Current placement · ${esc(awLevel(r.level))}</small></p>`;
+    document.getElementById('awPeriods').innerHTML = '<h3>Academic periods</h3>' +
+        (r.career.length ? r.career.map((term, index) => {
+            const [period, year] = awPeriod(term);
+            return `<button type="button" data-aw-term="${index}" aria-pressed="false"><strong>${esc(period)}</strong><small>${esc(year)}${term.school_name ? ' · ' + esc(term.school_name) : ''}</small></button>`;
+        }).join('') : '<p>No historical terms on file.</p>');
+    const initial = r.career.findLastIndex(t => t.school_year === AH.sy && t.semester === AH.sem);
+    awRenderTerm(initial >= 0 || selectedPeriodOnly ? initial : r.career.length - 1);
+    document.getElementById('awAllRecords').disabled = !r.career.some(term => awSubjects(r, term).length);
+    document.getElementById('recordSheet').hidden = false;
     document.body.classList.add('aw-modal-open');
     document.getElementById('sheetTitle').focus();
 };
+
 closeRecord = function() {
     document.getElementById('recordSheet').hidden = true;
     document.body.classList.remove('aw-modal-open');
     if (awPreviousFocus?.isConnected) awPreviousFocus.focus();
 };
-function awFilter() {
-    const search = document.getElementById('awSearch').value.trim().toLowerCase();
-    const program = document.getElementById('awProgram').value;
-    let count = 0;
-    document.querySelectorAll('[data-aw-student]').forEach(row => { row.hidden = !(row.dataset.search.includes(search) && (!program || row.dataset.program === program)); if (!row.hidden) count++; });
-    document.getElementById('awEmpty').hidden = count > 0;
-    document.getElementById('awCount').textContent = `${count} student record${count === 1 ? '' : 's'}`;
+
+function awBindFilter({search, filter, attribute, rows, empty, count, label}) {
+    const searchInput = document.getElementById(search);
+    const select = document.getElementById(filter);
+    const update = () => {
+        const query = searchInput.value.trim().toLowerCase();
+        let visible = 0;
+        document.querySelectorAll(rows).forEach(row => {
+            row.hidden = !(row.dataset.search.toLowerCase().includes(query) && (!select.value || row.dataset[attribute] === select.value));
+            if (!row.hidden) visible++;
+        });
+        document.getElementById(empty).hidden = visible > 0;
+        document.getElementById(count).textContent = visible + ' ' + label + (visible === 1 ? '' : 's');
+    };
+    searchInput.addEventListener('input', update);
+    select.addEventListener('change', update);
 }
-document.getElementById('awSearch').addEventListener('input', awFilter);
-document.getElementById('awProgram').addEventListener('change', awFilter);
+awBindFilter({search:'awSearch',filter:'awProgram',attribute:'program',rows:'[data-aw-student]',empty:'awEmpty',count:'awCount',label:'student record'});
+awBindFilter({search:'awReceiptSearch',filter:'awReceiptCampus',attribute:'campus',rows:'[data-aw-receipt]',empty:'awReceiptEmpty',count:'awReceiptCount',label:'record'});
+
+const awViews = {students:'awStudents', review:'awReview', corrections:'awCorrections'};
+function awShowView(view, updateUrl = true) {
+    const selected = Object.hasOwn(awViews, view) ? view : 'students';
+    for (const [key,id] of Object.entries(awViews)) document.getElementById(id).hidden = key !== selected;
+    document.querySelectorAll('[data-workspace-tab]').forEach(button => {
+        const active = button.dataset.workspaceTab === selected;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+    });
+    document.getElementById('awView').value = selected;
+    if (updateUrl) {
+        const url = new URL(location.href);
+        url.searchParams.set('view', selected);
+        history.replaceState(history.state, '', url);
+    }
+    if (selected === 'corrections') document.getElementById('awCorrections').dispatchEvent(new Event('aw:load-corrections'));
+}
+
 document.addEventListener('click', event => {
     const tab = event.target.closest('[data-workspace-tab]');
-    if (tab) {
-        const review = tab.dataset.workspaceTab === 'review';
-        document.getElementById('awStudents').hidden = review;
-        document.getElementById('awReview').hidden = !review;
-        document.querySelectorAll('.aw-tabs button').forEach(b => { const selected = b.dataset.workspaceTab === tab.dataset.workspaceTab; b.classList.toggle('is-active', selected); b.setAttribute('aria-pressed', String(selected)); });
-    }
+    if (tab) awShowView(tab.dataset.workspaceTab);
     const term = event.target.closest('[data-aw-term]');
     if (term) awRenderTerm(Number(term.dataset.awTerm));
     if (event.target.id === 'recordSheet') closeRecord();
 });
-document.getElementById('awPreview').addEventListener('click', () => printOfficial(awStudent.id, 'selected:' + awTerm.school_year + '|' + awTerm.semester));
+document.getElementById('awPreview').addEventListener('click', () => printOfficial(awStudent.id, 'record:' + awTerm.record_id));
 document.getElementById('awAllRecords').addEventListener('click', () => openPrintMenu(awStudent.id));
 document.getElementById('recordSheet').addEventListener('keydown', event => {
-    if (event.key !== 'Tab') return;
-    const controls = [...event.currentTarget.querySelectorAll('button:not([disabled]), summary, [href], select, input')].filter(el => el.getClientRects().length);
+    if (event.key !== 'Tab' || !document.getElementById('printModal').hidden) return;
+    const controls = [...event.currentTarget.querySelectorAll('button:not([disabled]), summary, [href]')].filter(el => el.getClientRects().length);
     const first = controls[0], last = controls[controls.length - 1];
     if (event.shiftKey && (document.activeElement === first || document.activeElement.id === 'sheetTitle')) { event.preventDefault(); last?.focus(); }
     else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }

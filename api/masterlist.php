@@ -1,484 +1,378 @@
 <?php
-// ============================================================
-//  API/MASTERLIST.PHP
-//  Masterlist roster, plus the section-assignment writes.
-//
-//  The roster (GET) is a read. The writes below stamp
-//  students.section, a [year][sem][###] code (11001 = year 1,
-//  1st semester, section 1) built by shared/section_code.php.
-//
-//  Section codes are scoped by course + year level + semester,
-//  NOT by school year, because the code has no S.Y. digit: the
-//  same program and year across two intakes shares one section
-//  space, and numbering it twice would hand the same code to two
-//  different sets of students.
-//
-//  CSRF is enforced on include (shared/csrf_guard.php calls
-//  requireCsrf() itself), so every POST below is already guarded.
-// ============================================================
-
-header('Content-Type: application/json');
-
+require_once __DIR__ . '/../shared/security_headers.php';
 require_once __DIR__ . '/../shared/config.php';
-corsSameOrigin();
 require_once __DIR__ . '/../shared/database.php';
-require_once __DIR__ . '/../shared/session_config.php';
-require_once __DIR__ . '/../shared/csrf_guard.php';
-require_once __DIR__ . '/../shared/functions.php';
-require_once __DIR__ . '/../shared/registrar_access.php';
 require_once __DIR__ . '/../shared/schema.php';
-require_once __DIR__ . '/../shared/masterlist_folders.php';
+require_once __DIR__ . '/../shared/functions.php';
 
-if (!isLoggedIn()) {
-    echo json_encode(['success' => false, 'message' => 'Unauthorized.']);
+function masterlistReply(int $status, array $data): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($data, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
-// Admin + registrar only
-if (!in_array(getCurrentUserRole(), ['super_admin','registrar_admin','staff'], true)) {
-    echo json_encode(['success' => false, 'message' => 'Forbidden.']);
-    exit;
+
+function masterlistPeriod(array $input): array
+{
+    $campus = $input['campus'] ?? '';
+    $year = $input['school_year'] ?? '';
+    $term = $input['term'] ?? '';
+    if (!in_array($campus, ['quezon-city', 'bulacan'], true)
+        || !is_string($year) || !preg_match('/^(20\d{2})-(20\d{2})$/D', $year, $parts)
+        || (int) $parts[2] !== (int) $parts[1] + 1
+        || !in_array($term, ['1st', '2nd', 'summer'], true)) {
+        throw new InvalidArgumentException('Choose a campus, a valid school year, and a term.');
+    }
+    return [$campus, $year, $term];
 }
 
-$method = $_SERVER['REQUEST_METHOD'];
+const MASTERLIST_SOURCES = [
+    'enrollment' => 'MASTERLIST_ENROLLMENT_TOKEN',
+    'scheduling' => 'MASTERLIST_SCHEDULING_TOKEN',
+];
 
-try {
+function masterlistSourceTokens(): array
+{
+    $tokens = array_map(static fn($key) => env($key, ''), MASTERLIST_SOURCES);
+    $valid = array_map(static fn($token) => preg_match('/^[a-fA-F0-9]{64}$/D', $token) ? $token : '', $tokens);
+    return $valid['enrollment'] !== '' && $valid['enrollment'] === $valid['scheduling']
+        ? array_fill_keys(array_keys($valid), '') : $valid;
+}
+
+function masterlistSyncUsesHttps(): bool
+{
+    if (in_array(strtolower((string) ($_SERVER['HTTPS'] ?? '')), ['on', '1'], true)
+        || (string) ($_SERVER['SERVER_PORT'] ?? '') === '443') return true;
+    $peer = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (APP_ENV === 'development' && in_array($peer, ['127.0.0.1', '::1'], true)) return true;
+    $trusted = array_filter(array_map('trim', explode(',', env('MASTERLIST_TRUSTED_PROXY_IPS', ''))));
+    return in_array($peer, $trusted, true)
+        && strtolower(trim($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+}
+
+function masterlistNormalizeRecords(string $source, mixed $records): array
+{
+    if (!is_array($records) || !array_is_list($records) || count($records) > 10000) {
+        throw new InvalidArgumentException('records must be an array of at most 10,000 rows.');
+    }
+    $rows = [];
+    foreach ($records as $index => $record) {
+        $line = $index + 1;
+        if (!is_array($record)) throw new InvalidArgumentException("Record $line must be an object.");
+        $number = is_string($record['student_number'] ?? null) ? strtoupper(trim($record['student_number'])) : '';
+        $program = is_string($record['program_code'] ?? null) ? strtoupper(trim($record['program_code'])) : '';
+        if (!preg_match('/^[A-Z0-9][A-Z0-9.\/_-]{0,29}$/D', $number)
+            || !preg_match('/^[A-Z0-9][A-Z0-9 _\/-]{0,30}$/D', $program)) {
+            throw new InvalidArgumentException("Record $line has an invalid student number or program code.");
+        }
+        if (isset($rows[$number])) throw new InvalidArgumentException("Record $line repeats a student number.");
+        $entry = ['student_number' => $number, 'program_code' => $program];
+        if ($source === 'enrollment') {
+            $name = is_string($record['student_name'] ?? null) ? trim($record['student_name']) : '';
+            $rawLevel = $record['year_level'] ?? null;
+            $level = is_int($rawLevel) || is_string($rawLevel)
+                ? preg_replace('/^(GRADE|YEAR)\s+/', '', strtoupper(trim((string) $rawLevel))) : '';
+            $status = is_string($record['enrollment_status'] ?? null) ? strtolower(trim($record['enrollment_status'])) : '';
+            $initial = $record['initial_section'] ?? '';
+            if ($name === '' || mb_strlen($name) > 160 || !in_array($level, ['1','2','3','4','5','6','11','12'], true)
+                || !in_array($status, ['enrolled','withdrawn','transferred'], true)
+                || !is_string($initial) || mb_strlen(trim($initial)) > 30) {
+                throw new InvalidArgumentException("Record $line has invalid enrollment details.");
+            }
+            $entry += ['student_name' => $name, 'year_level' => $level, 'enrollment_status' => $status,
+                'initial_section' => trim($initial)];
+        } else {
+            $section = is_string($record['section'] ?? null) ? trim($record['section']) : '';
+            if ($section === '' || mb_strlen($section) > 30) {
+                throw new InvalidArgumentException("Record $line has an invalid final section.");
+            }
+            $entry['section'] = $section;
+        }
+        $rows[$number] = $entry;
+    }
+    ksort($rows, SORT_STRING);
+    return array_values($rows);
+}
+
+function masterlistFeeds(Database $db, int $periodId): array
+{
+    $feeds = [];
+    foreach (array_keys(MASTERLIST_SOURCES) as $source) {
+        $feed = $db->fetchOne('SELECT id, roster, row_count, content_hash, imported_at
+            FROM masterlist_period_feeds WHERE period_id=? AND source=? ORDER BY id DESC LIMIT 1', [$periodId, $source]);
+        $snapshot = $feed ? json_decode($feed['roster'], true, 512, JSON_THROW_ON_ERROR) : null;
+        // Old CSV batches remain in storage, but they are no longer a live department feed.
+        if (!isset($snapshot['revision'], $snapshot['records'])) {
+            $feeds[$source] = null;
+            continue;
+        }
+        $feed['revision'] = $snapshot['revision'];
+        $feed['records'] = $snapshot['records'];
+        unset($feed['roster']);
+        $feeds[$source] = $feed;
+    }
+    return $feeds;
+}
+
+function masterlistEnsureStorage(): void
+{
+    if (!db_table_exists('masterlist_periods') || !db_table_exists('masterlist_period_feeds')
+        || !db_table_exists('masterlist_period_editions')) {
+        masterlistReply(503, ['success' => false, 'message' => 'Install the Masterlist term roster migration.']);
+    }
+}
+
+function masterlistReceiveSync(): never
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        header('Allow: POST');
+        masterlistReply(405, ['success' => false, 'message' => 'Use POST for department sync.']);
+    }
+    if (!masterlistSyncUsesHttps()) masterlistReply(403, ['success' => false, 'message' => 'Department sync requires HTTPS.']);
+    $source = $_GET['source'] ?? '';
+    $tokens = masterlistSourceTokens();
+    if (!is_string($source) || !array_key_exists($source, $tokens)) {
+        masterlistReply(404, ['success' => false, 'message' => 'Unknown department feed.']);
+    }
+    if ($tokens[$source] === '') masterlistReply(503, ['success' => false, 'message' => 'This department feed is not configured.']);
+    $auth = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
+    if (!preg_match('/^Bearer ([a-fA-F0-9]{64})$/iD', $auth, $match) || !hash_equals($tokens[$source], $match[1])) {
+        header('WWW-Authenticate: Bearer');
+        masterlistReply(401, ['success' => false, 'message' => 'Invalid department credentials.']);
+    }
+    if (strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '')[0])) !== 'application/json') {
+        masterlistReply(415, ['success' => false, 'message' => 'Send application/json.']);
+    }
+
     $db = Database::getInstance();
-    $maxPerSection = defined('MAX_STUDENTS_PER_SECTION') ? (int) MAX_STUDENTS_PER_SECTION : 50;
-
-    if ($method === 'GET') {
-        $courseFilter  = isset($_GET['course']) ? trim((string) $_GET['course']) : '';
-        $yearFilter    = isset($_GET['year_level']) ? trim((string) $_GET['year_level']) : '';
-        $sectionFilter = isset($_GET['section']) ? trim((string) $_GET['section']) : '';
-
-        // Section-only, same rule the page renders from: an unplaced
-        // student is a real enrolment but is not on the section list,
-        // so a caller that exports or prints from this endpoint must not
-        // get one either. Auto-assign (below) is unaffected - it reads the
-        // students table directly, not this filtered roster.
-        $sql = "SELECT * FROM students WHERE " . MASTERLIST_SECTION_ROSTER_SQL;
-        $params = [];
-
-        if ($courseFilter !== '') {
-            $sql .= " AND TRIM(course) = ?";
-            $params[] = $courseFilter;
+    try {
+        masterlistEnsureStorage();
+        $raw = file_get_contents('php://input', false, null, 0, 8_000_001);
+        if (!is_string($raw) || strlen($raw) > 8_000_000) {
+            masterlistReply(413, ['success' => false, 'message' => 'Department snapshots must be at most 8 MB.']);
         }
-        if ($yearFilter !== '' && is_numeric($yearFilter)) {
-            $sql .= " AND year_level = ?";
-            $params[] = (int) $yearFilter;
+        $input = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+        if (!is_array($input)) throw new InvalidArgumentException('Send a snapshot object.');
+        $period = masterlistPeriod($input);
+        $revision = $input['revision'] ?? null;
+        if (($input['schema_version'] ?? null) !== 1 || !is_int($revision) || $revision < 1 || $revision > 2147483647) {
+            throw new InvalidArgumentException('Use schema_version 1 and a positive integer revision.');
         }
-        if ($sectionFilter !== '') {
-            $sql .= " AND TRIM(section) = ?";
-            $params[] = $sectionFilter;
+        $records = masterlistNormalizeRecords($source, $input['records'] ?? null);
+        $digest = hash('sha256', json_encode($records, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+        $db->beginTransaction();
+        $db->query('INSERT INTO masterlist_periods(campus,school_year,term) VALUES (?,?,?)
+            ON DUPLICATE KEY UPDATE id=id', $period);
+        $periodId = (int) $db->fetchColumn('SELECT id FROM masterlist_periods WHERE campus=? AND school_year=? AND term=? FOR UPDATE', $period);
+        $latest = masterlistFeeds($db, $periodId)[$source];
+        $previous = (int) ($latest['revision'] ?? 0);
+        if ($revision < $previous || ($revision === $previous && $latest['content_hash'] !== $digest)) {
+            $db->rollBack();
+            masterlistReply(409, ['success' => false, 'message' => 'A newer or different snapshot is already current.', 'current_revision' => $previous]);
         }
+        $duplicate = $revision === $previous;
+        if (!$duplicate) {
+            $snapshot = json_encode(['revision' => $revision, 'records' => $records], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $id = $db->insert('masterlist_period_feeds', ['period_id' => $periodId, 'source' => $source, 'content_hash' => $digest,
+                'row_count' => count($records), 'roster' => $snapshot, 'imported_by' => 0]);
+            writeAuditActivity($db, null, 'masterlist_department_sync', null, 'masterlist_period_feeds', $id, null,
+                ['source' => $source, 'period' => $period, 'revision' => $revision, 'rows' => count($records)]);
+        }
+        $db->commit();
+        masterlistReply($duplicate ? 200 : 201, ['success' => true, 'source' => $source, 'revision' => $revision,
+            'row_count' => count($records), 'duplicate' => $duplicate]);
+    } catch (Throwable $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        if ($error instanceof InvalidArgumentException || $error instanceof JsonException) {
+            masterlistReply(422, ['success' => false, 'message' => $error instanceof JsonException
+                ? 'Send a valid JSON snapshot.' : $error->getMessage()]);
+        }
+        error_log('[masterlist sync] ' . get_class($error));
+        masterlistReply(500, ['success' => false, 'message' => 'Department snapshot could not be saved.']);
+    }
+}
 
-        // section before last_name: a section is the unit a list is
-        // handed off in, so one section's students have to land
-        // together. Sorting by name first would interleave them.
-        $sql .= " ORDER BY TRIM(course) ASC, COALESCE(year_level, 0) ASC, section ASC, last_name ASC, first_name ASC";
+function masterlistReconcile(array $feeds): array
+{
+    $enrollment = $feeds['enrollment']['records'] ?? [];
+    $scheduling = array_column($feeds['scheduling']['records'] ?? [], null, 'student_number');
+    $issues = $rows = [];
+    foreach ($enrollment as $row) {
+        $number = $row['student_number'];
+        $assignment = $scheduling[$number] ?? null;
+        unset($scheduling[$number]);
+        $row['section'] = '';
+        if ($row['enrollment_status'] === 'enrolled') {
+            if (!$assignment) {
+                $issues[] = ['owner' => 'Scheduling', 'message' => 'Final section is pending.', 'blocking' => false] + $row;
+            } elseif ($assignment['program_code'] !== $row['program_code']) {
+                $issues[] = ['owner' => 'Enrollment / Scheduling', 'message' => 'The source files disagree on this student’s program.', 'blocking' => true] + $row;
+            } else {
+                $row['section'] = $assignment['section'];
+            }
+        }
+        $rows[] = $row;
+    }
+    foreach ($scheduling as $assignment) {
+        $issues[] = ['owner' => 'Enrollment / Scheduling', 'message' => 'A section was supplied without a matching enrollment record.',
+            'blocking' => true] + $assignment;
+    }
+    usort($rows, static fn($a, $b) => strnatcasecmp($a['student_name'], $b['student_name'])
+        ?: strcmp($a['student_number'], $b['student_number']));
+    return ['rows' => $rows, 'issues' => $issues];
+}
 
-        $students = $db->fetchAll($sql, $params);
+function masterlistScope(array $rows, ?array $programs): array
+{
+    return $programs === null ? $rows : array_values(array_filter($rows,
+        static fn($row) => in_array($row['program_code'], $programs, true)));
+}
 
-        echo json_encode([
-            'success' => true,
-            'max_per_section' => $maxPerSection,
-            'total' => count($students),
-            'students' => $students,
-        ]);
-        exit;
+function masterlistIssueReport(array $period, array $edition, array $rows, string $format): never
+{
+    header('Cache-Control: no-store');
+    $name = 'masterlist-' . implode('-', $period) . '-v' . $edition['version'];
+    $labels = [[ 'quezon-city' => 'Quezon City', 'bulacan' => 'Bulacan' ][$period[0]], $period[1],
+        ['1st' => 'First semester', '2nd' => 'Second semester', 'summer' => 'Summer'][$period[2]]];
+    if ($format === 'csv') {
+        header('Content-Type: text/csv; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $name . '.csv"');
+        $handle = fopen('php://output', 'w');
+        fprintf($handle, "\xEF\xBB\xBF");
+        fputcsv($handle, ['Student number','Student name','Program','Year level','Section','Status','Campus','School year','Term','Version'], ',', '"', '');
+        foreach ($rows as $row) {
+            $columns = [$row['student_number'], $row['student_name'], $row['program_code'], $row['year_level'],
+                $row['section'] ?: 'Awaiting section', 'Enrolled', ...$labels, $edition['version']];
+            $safe = array_map(static fn($value) => preg_match('/^\s*[=+@-]/', (string) $value) ? "'" . $value : $value, $columns);
+            fputcsv($handle, $safe, ',', '"', '');
+        }
+        fclose($handle);
+    } else {
+        header('Content-Type: text/html; charset=utf-8');
+        $e = static fn($value) => htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+        echo '<!doctype html><html lang="en"><meta charset="utf-8"><title>Published Masterlist</title>'
+            . '<style>body{font:14px system-ui;color:#142c48;margin:2rem}table{width:100%;border-collapse:collapse}'
+            . 'td,th{border:1px solid #aebed2;padding:8px;text-align:left}thead{display:table-header-group}'
+            . 'tr{break-inside:avoid}button{padding:8px 16px}@media print{button{display:none}body{margin:0}}</style>'
+            . '<h1>Published Student Masterlist</h1><p>Bestlink College of the Philippines · Office of the Registrar</p>'
+            . '<p>' . $e(implode(' / ', $labels)) . ' · Version ' . $e($edition['version']) . ' · ' . count($rows) . ' enrolled</p>'
+            . '<button onclick="window.print()">Print roster</button><table><thead><tr><th>Student number</th><th>Student</th>'
+            . '<th>Program</th><th>Year level</th><th>Section</th></tr></thead><tbody>';
+        foreach ($rows as $row) {
+            echo '<tr><td>' . $e($row['student_number']) . '</td><td>' . $e($row['student_name']) . '</td><td>'
+                . $e($row['program_code']) . '</td><td>' . $e($row['year_level']) . '</td><td>'
+                . $e($row['section'] ?: 'Awaiting section') . '</td></tr>';
+        }
+        echo '</tbody></table></html>';
+    }
+    exit;
+}
+
+if (($_GET['task'] ?? '') === 'sync') masterlistReceiveSync();
+
+require_once __DIR__ . '/../shared/registrar_access.php';
+require_once __DIR__ . '/../shared/csrf_guard.php';
+require_once __DIR__ . '/../shared/report_export_security.php';
+
+if (!isLoggedIn()) masterlistReply(401, ['success' => false, 'message' => 'Sign in to open Masterlist.']);
+if (!reportExportRole()) masterlistReply(403, ['success' => false, 'message' => 'Masterlist access is required.']);
+
+$task = $_GET['task'] ?? 'roster';
+$method = $_SERVER['REQUEST_METHOD'];
+$admin = in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true);
+$db = Database::getInstance();
+try {
+    masterlistEnsureStorage();
+    if ($method === 'GET' && $task === 'periods') {
+        masterlistReply(200, ['success' => true, 'periods' => $db->fetchAll(
+            'SELECT campus, school_year, term FROM masterlist_periods ORDER BY school_year DESC, id DESC LIMIT 100')]);
+    }
+    if (!in_array($task, ['roster','report','publish'], true)) {
+        masterlistReply(404, ['success' => false, 'message' => 'Masterlist action not available.']);
+    }
+    $writes = $task === 'publish';
+    if ($method !== ($writes ? 'POST' : 'GET')) {
+        masterlistReply(405, ['success' => false, 'message' => 'Section changes must be sent by Class Scheduling through its department feed.']);
+    }
+    if ($writes && !$admin) masterlistReply(403, ['success' => false, 'message' => 'Registrar administrator access is required.']);
+    $input = $writes ? json_decode(file_get_contents('php://input', false, null, 0, 4_200_000), true) : $_GET;
+    if (!is_array($input)) throw new InvalidArgumentException('Invalid roster request.');
+    $period = masterlistPeriod($input);
+    $periodSql = 'SELECT id FROM masterlist_periods WHERE campus=? AND school_year=? AND term=?';
+    if ($writes) {
+        $db->beginTransaction();
+        $periodId = (int) $db->fetchColumn($periodSql . ' FOR UPDATE', $period);
+    } else {
+        $periodId = (int) $db->fetchColumn($periodSql, $period);
+    }
+    $feeds = $periodId ? masterlistFeeds($db, $periodId) : ['enrollment' => null, 'scheduling' => null];
+
+    $roster = masterlistReconcile($feeds);
+    if ($task === 'publish') {
+        $feedIds = [(int) ($feeds['enrollment']['id'] ?? 0), (int) ($feeds['scheduling']['id'] ?? 0)];
+        if (!$feeds['enrollment'] || $feedIds !== ($input['feed_ids'] ?? null)
+            || array_filter($roster['issues'], static fn($issue) => $issue['blocking'])) {
+            throw new DomainException('Review the latest Enrollment feed and resolve source conflicts before publishing.');
+        }
+        $latest = $db->fetchOne('SELECT * FROM masterlist_period_editions WHERE period_id=? ORDER BY version DESC LIMIT 1', [$periodId]);
+        if ($latest && (int) $latest['enrollment_feed_id'] === $feedIds[0] && (int) $latest['scheduling_feed_id'] === $feedIds[1]) {
+            $version = (int) $latest['version'];
+        } else {
+            $version = (int) ($latest['version'] ?? 0) + 1;
+            $id = $db->insert('masterlist_period_editions', ['period_id' => $periodId, 'version' => $version,
+                'enrollment_feed_id' => $feedIds[0], 'scheduling_feed_id' => $feedIds[1] ?: null,
+                'roster' => json_encode($roster['rows'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+                'published_by' => getCurrentUserId()]);
+            writeAuditActivity($db, getCurrentUserId(), 'masterlist_publish', null, 'masterlist_period_editions', $id, null,
+                ['period' => $period, 'version' => $version, 'source_feed_ids' => $feedIds]);
+        }
+        $db->commit();
+        masterlistReply(200, ['success' => true, 'version' => $version, 'message' => 'Published Masterlist v' . $version . '.']);
     }
 
-    if ($method === 'POST') {
-        $input = json_decode((string) file_get_contents('php://input'), true);
-        if (!is_array($input)) {
-            $input = [];
+    $programs = registrarHasAllPrograms() ? null : registrarAssignedPrograms();
+    $version = filter_var($input['version'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($task === 'report' || $version) {
+        $edition = $periodId && $version ? $db->fetchOne('SELECT * FROM masterlist_period_editions WHERE period_id=? AND version=?',
+            [$periodId, $version]) : null;
+        if (!$edition) masterlistReply(404, ['success' => false, 'message' => 'That published roster was not found.']);
+        $roster = ['rows' => json_decode($edition['roster'], true, 512, JSON_THROW_ON_ERROR), 'issues' => []];
+        if ($task === 'report') {
+            $format = $input['format'] ?? 'csv';
+            if (!in_array($format, ['csv','print'], true)) throw new InvalidArgumentException('Unknown report format.');
+            $query = is_string($input['q'] ?? null) ? mb_strtolower(trim($input['q'])) : '';
+            $rows = array_filter(masterlistScope($roster['rows'], $programs), static fn($row) =>
+                $row['enrollment_status'] === 'enrolled'
+                && (empty($input['program']) || $row['program_code'] === $input['program'])
+                && (empty($input['section']) || $row['section'] === $input['section'])
+                && (empty($input['level']) || $row['year_level'] === $input['level'])
+                && (($input['awaiting'] ?? '') !== '1' || $row['section'] === '')
+                && ($query === '' || str_contains(mb_strtolower($row['student_name']), $query)
+                    || str_contains(mb_strtolower($row['student_number']), $query)));
+            requireReportExport();
+            masterlistIssueReport($period, $edition, $rows, $format);
         }
-
-        $action = (string) ($input['action'] ?? '');
-
-        // A semester only counts if it is one of the three the code
-        // format can express. Anything else becomes null (= 1st sem)
-        // rather than being stored verbatim and then failing the
-        // sectionCodeFromParts() digit rules.
-        $readSemester = static function ($raw): ?string {
-            $v = trim((string) $raw);
-            return in_array($v, ['1st', '2nd', 'summer','T1','T2','T3'], true) ? $v : null;
-        };
-
-        // ─── LIST SECTIONS (grouped summaries) ───────────────
-        if ($action === 'list_sections') {
-            $sections = $db->fetchAll(
-                "SELECT TRIM(course) AS course, year_level, semester, TRIM(section) AS section, COUNT(*) AS count
-                 FROM students
-                 WHERE " . MASTERLIST_SECTION_ROSTER_SQL . "
-                 GROUP BY TRIM(course), year_level, semester, TRIM(section)
-                 ORDER BY TRIM(course), year_level, section"
-            );
-            echo json_encode(['success' => true, 'sections' => $sections]);
-            exit;
-        }
-
-        // ─── NEXT SECTION CODE ───────────────────────────────
-        // The live preview behind the Create Section modal. Read-only
-        // in effect: it looks up the next free number, it does not
-        // reserve it, so two people previewing at once both see the
-        // same number and the create path re-checks for a collision.
-        if ($action === 'next_section') {
-            $course = trim((string) ($input['course'] ?? ''));
-            $year   = isset($input['year_level']) ? (int) $input['year_level'] : 0;
-            $semester = $readSemester($input['semester'] ?? '');
-
-            if ($course === '' || (($year < 1 || $year > 9) && !in_array($year,[11,12],true))) {
-                echo json_encode(['success' => false, 'message' => 'Course and year level are required.']);
-                exit;
-            }
-
-            $nextNumber = nextSectionNumber($course, $year, $semester);
-            $code = sectionCodeFromParts($year, $semester, $nextNumber);
-
-            echo json_encode(['success' => true, 'code' => $code, 'next_number' => $nextNumber]);
-            exit;
-        }
-
-        if ($action === 'create_section') {
-            require_once __DIR__ . '/../shared/shs_catalog.php';
-            $course = trim((string) ($input['course'] ?? ''));
-            $year = (int) ($input['year_level'] ?? 0);
-            $semester = $readSemester($input['semester'] ?? '');
-            $schoolYear = trim((string) ($input['school_year'] ?? ''));
-            $isShs = isset(shsPrograms()[$course]);
-            $major = $isShs ? trim((string) ($input['major'] ?? '')) : '';
-            registrarRequireProgram($course);
-
-            try {
-                if (!isset(getOfferedCourses()[$course]) || $semester === null
-                    || (!$isShs && !in_array($semester, ['1st', '2nd', 'summer'], true))
-                    || !preg_match('/^(\d{4})-(\d{4})$/D', $schoolYear, $years)
-                    || (int) $years[2] !== (int) $years[1] + 1) {
-                    throw new InvalidArgumentException('Choose a program and academic period, and enter a school year such as 2026-2027.');
-                }
-                validateStudentAcademicPlacement(['course' => $course, 'year_level' => $year, 'semester' => $semester, 'major' => $major]);
-                if (!db_table_exists('masterlist_sections')) {
-                    throw new RuntimeException('Section storage is unavailable. Apply the masterlist_sections migration.');
-                }
-
-                $number = nextSectionNumber($course, $year, $semester);
-                do {
-                    $section = sectionCodeFromParts($year, $semester, $number++);
-                    $inUse = $db->fetchColumn(
-                        'SELECT id FROM students WHERE TRIM(course) = ? AND year_level = ? AND TRIM(section) = ? LIMIT 1',
-                        [$course, $year, $section]
-                    );
-                } while ($inUse);
-                $saved = ['course' => $course, 'year_level' => $year, 'semester' => $semester,
-                          'school_year' => $schoolYear, 'section' => $section, 'major' => $major];
-                $db->insert('masterlist_sections', $saved);
-            } catch (PDOException $e) {
-                if ((int) ($e->errorInfo[1] ?? 0) !== 1062) {
-                    throw $e;
-                }
-                http_response_code(409);
-                echo json_encode(['success' => false, 'message' => 'That section number was just taken. Try creating the section again.']);
-                exit;
-            } catch (InvalidArgumentException | RuntimeException $e) {
-                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-                exit;
-            }
-
-            echo json_encode(['success' => true, 'message' => 'Section ' . $section . ' created.', 'path' => mlf_path($saved)]);
-            exit;
-        }
-
-        // ─── BULK ASSIGN STUDENTS TO A SECTION ───────────────
-        if ($action === 'bulk_assign_section') {
-            $ids = array_values(array_filter(array_map('intval', (array) ($input['ids'] ?? []))));
-            $section = trim((string) ($input['section'] ?? ''));
-            if (empty($ids) || $section === '') {
-                echo json_encode(['success' => false, 'message' => 'Select students and a section.']);
-                exit;
-            }
-
-            // Context fields are stamped alongside the code so the
-            // masterlist block a student lands in stays coherent with
-            // the section they were just put into.
-            $fields = ['section' => $section];
-            foreach (['course', 'school_year'] as $col) {
-                $v = trim((string) ($input[$col] ?? ''));
-                if ($v !== '') $fields[$col] = $v;
-            }
-            if (isset($input['year_level']) && $input['year_level'] !== '') {
-                $fields['year_level'] = (int) $input['year_level'];
-            }
-            if (isset($input['semester']) && $input['semester'] !== '') {
-                $fields['semester'] = $readSemester($input['semester']);
-            }
-            if (isset($input['adviser_id']) && $input['adviser_id'] !== '') {
-                $fields['adviser_id'] = (int) $input['adviser_id'];
-            }
-            if (isset($fields['course'])) {
-                registrarRequireProgram($fields['course']);
-            }
-            $ids = array_values(array_unique($ids));
-            if (!registrarHasAllPrograms()) {
-                foreach ($ids as $sid) {
-                    registrarRequireStudent($sid);
-                }
-            }
-
-            // A section code is derived from the year level, so a
-            // student with no year level cannot hold one. When this
-            // request does not stamp a year level, reject the
-            // selected year-less students by name rather than write a
-            // code that contradicts their record.
-            if (!isset($fields['year_level'])) {
-                $placeholders = implode(',', array_fill(0, count($ids), '?'));
-                $yearless = $db->fetchAll(
-                    "SELECT id, first_name, last_name FROM students
-                     WHERE id IN ($placeholders)
-                       AND (year_level IS NULL OR TRIM(IFNULL(year_level, '')) = '')",
-                    $ids
-                );
-                if (!empty($yearless)) {
-                    $names = array_map(
-                        static fn($r) => trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')),
-                        $yearless
-                    );
-                    echo json_encode([
-                        'success' => false,
-                        'message' => 'These students have no year level set and cannot be assigned to a section: '
-                            . implode(', ', $names) . '. Set their year level first.',
-                    ]);
-                    exit;
-                }
-            }
-
-            require_once __DIR__.'/../shared/shs_catalog.php';
-            $conn = $db->getConnection();
-            $conn->beginTransaction();
-            try {
-                $saved = isset($fields['course'], $fields['year_level']) && db_table_exists('masterlist_sections')
-                    ? $db->fetchOne('SELECT * FROM masterlist_sections WHERE course = ? AND year_level = ? AND section = ? FOR UPDATE',
-                        [$fields['course'], $fields['year_level'], $section])
-                    : null;
-                if (!empty($input['saved_section']) && !$saved) {
-                    throw new InvalidArgumentException('This section has changed. Reload the Masterlist before assigning students.');
-                }
-                $marks = implode(',', array_fill(0, count($ids), '?'));
-                $candidates = $db->fetchAll(
-                    "SELECT course, year_level, major FROM students WHERE id IN ($marks) AND " . MASTERLIST_ENROLLED_SQL . " FOR UPDATE",
-                    $ids
-                );
-                if (count($candidates) !== count($ids)) {
-                    throw new InvalidArgumentException('Only students with Enrolled status can be assigned to a section.');
-                }
-                if ($saved) {
-                    $fields['semester'] = $saved['semester'];
-                    $fields['school_year'] = $saved['school_year'];
-                    $matching = array_filter($candidates, static fn($student) =>
-                        trim((string) $student['course']) === $saved['course']
-                        && (int) $student['year_level'] === (int) $saved['year_level']
-                        && ($saved['major'] === '' || trim((string) $student['major']) === $saved['major']));
-                    if (count($matching) !== count($ids)) {
-                        throw new InvalidArgumentException('Select students from this section’s program, year level, and strand if applicable.');
-                    }
-                }
-                validateShsSectionAssignment($db, $ids, $fields);
-                foreach ($ids as $sid) {
-                    $db->update('students', $fields, 'id = ?', [$sid]);
-                }
-                $conn->commit();
-            } catch (InvalidArgumentException $e) {
-                $conn->rollBack();
-                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-                exit;
-            } catch (Exception $e) {
-                $conn->rollBack();
-                throw $e;
-            }
-
-            echo json_encode([
-                'success' => true,
-                'message' => count($ids) . ' student(s) assigned to section ' . $section . '.',
-                'updated' => count($ids),
-            ]);
-            exit;
-        }
-
-        // ─── EDIT SECTION (rename/move ALL students in it) ──
-        if ($action === 'edit_section') {
-            // Identify the section to edit via its old context + code.
-            $oldCourse  = trim((string) ($input['old_course'] ?? ''));
-            $oldYear    = isset($input['old_year_level']) ? (int) $input['old_year_level'] : 0;
-            $oldSem     = $readSemester($input['old_semester'] ?? '');
-            $oldSection = trim((string) ($input['old_section'] ?? ''));
-
-            if ($oldCourse === '' || $oldSection === '') {
-                echo json_encode(['success' => false, 'message' => 'Missing section to edit.']);
-                exit;
-            }
-
-            registrarRequireProgram($oldCourse);
-            $hasSavedSections = db_table_exists('masterlist_sections');
-            $conn = $db->getConnection();
-            $conn->beginTransaction();
-            $saved = $hasSavedSections ? $db->fetchOne(
-                'SELECT * FROM masterlist_sections WHERE course = ? AND year_level = ? AND section = ? FOR UPDATE',
-                [$oldCourse, $oldYear, $oldSection]
-            ) : null;
-            if ($saved) {
-                $oldSem = $saved['semester'];
-            }
-            $members = $db->fetchAll(
-                "SELECT id FROM students
-                 WHERE TRIM(course) = ? AND year_level = ?
-                   AND TRIM(IFNULL(semester, '')) = ? AND TRIM(section) = ?
-                   AND " . MASTERLIST_SECTION_ROSTER_SQL . " FOR UPDATE",
-                [$oldCourse, $oldYear, (string) $oldSem, $oldSection]
-            );
-
-            if (!$members && !$saved) {
-                $conn->rollBack();
-                echo json_encode(['success' => false, 'message' => 'No students found in that section.']);
-                exit;
-            }
-
-            $newCourse  = trim((string) ($input['course'] ?? $oldCourse)) ?: $oldCourse;
-            $newYear    = isset($input['year_level']) && $input['year_level'] !== '' ? (int) $input['year_level'] : $oldYear;
-            $newSemRaw  = trim((string) ($input['semester'] ?? ''));
-            $newSem     = $newSemRaw !== '' ? $readSemester($newSemRaw) : $oldSem;
-            $newSection = trim((string) ($input['section'] ?? $oldSection)) ?: $oldSection;
-            $newSchoolYear = trim((string) ($input['school_year'] ?? ''));
-            $newAdviser = isset($input['adviser_id']) && $input['adviser_id'] !== '' ? (int) $input['adviser_id'] : null;
-            registrarRequireProgram($newCourse);
-
-            if ((($newYear < 1 || $newYear > 9) && !in_array($newYear,[11,12],true))) {
-                $conn->rollBack();
-                echo json_encode(['success' => false, 'message' => 'A section needs a year level between 1 and 9, or Grade 11/12.']);
-                exit;
-            }
-
-            // Uniqueness: if the code OR the block it lives in changes,
-            // make sure the target is free. The members being moved are
-            // excluded, or a rename to the code a section already holds
-            // would collide with the rows doing the moving.
-            if ($newSection !== $oldSection
-                || $newCourse !== $oldCourse
-                || $newYear !== $oldYear
-                || (string) $newSem !== (string) $oldSem) {
-                $memberIds = array_map('intval', array_column($members, 'id'));
-                $collision = $db->fetchOne(
-                    "SELECT id FROM students
-                     WHERE TRIM(course) = ? AND year_level = ?
-                       AND TRIM(IFNULL(semester, '')) = ? AND TRIM(section) = ?
-                       " . ($memberIds ? "AND id NOT IN (" . implode(',', $memberIds) . ")" : "") . "
-                     LIMIT 1",
-                    [$newCourse, $newYear, (string) $newSem, $newSection]
-                );
-                $savedCollision = $hasSavedSections
-                    && [$newCourse, $newYear, $newSection] !== [$oldCourse, $oldYear, $oldSection]
-                    && $db->fetchOne('SELECT section FROM masterlist_sections WHERE course = ? AND year_level = ? AND section = ?',
-                        [$newCourse, $newYear, $newSection]);
-                if ($collision || $savedCollision) {
-                    $conn->rollBack();
-                    echo json_encode([
-                        'success' => false,
-                        'message' => 'Section code ' . $newSection . ' is already in use for '
-                            . $newCourse . ' / Year ' . $newYear . '.',
-                    ]);
-                    exit;
-                }
-            }
-
-            $fields = [
-                'section'    => $newSection,
-                'course'     => $newCourse,
-                'year_level' => $newYear,
-                'semester'   => $newSem,
-            ];
-            if ($newSchoolYear !== '') $fields['school_year'] = $newSchoolYear;
-            if ($newAdviser !== null)  $fields['adviser_id'] = $newAdviser;
-
-            require_once __DIR__.'/../shared/shs_catalog.php';
-            try {
-                if ($saved) {
-                    $major = isset(shsPrograms()[$newCourse]) ? $saved['major'] : '';
-                    validateStudentAcademicPlacement($fields + ['major' => $major]);
-                    if ($newSem === null || ($major === '' && !in_array($newSem, ['1st', '2nd', 'summer'], true))
-                        || !preg_match('/^' . $newYear . semesterDigit($newSem) . '[0-9]{3}$/D', $newSection)
-                        || substr($newSection, -3) === '000') {
-                        throw new InvalidArgumentException('The section code must match the year level and academic period.');
-                    }
-                    if ($newSchoolYear !== '' && (!preg_match('/^(\d{4})-(\d{4})$/D', $newSchoolYear, $years)
-                        || (int) $years[2] !== (int) $years[1] + 1)) {
-                        throw new InvalidArgumentException('Enter a school year such as 2026-2027.');
-                    }
-                    $db->update('masterlist_sections', [
-                        'course' => $newCourse, 'year_level' => $newYear, 'section' => $newSection, 'semester' => $newSem,
-                        'school_year' => $newSchoolYear ?: $saved['school_year'], 'major' => $major,
-                    ], 'course = ? AND year_level = ? AND section = ?', [$oldCourse, $oldYear, $oldSection]);
-                }
-                validateShsSectionAssignment($db, array_column($members, 'id'), $fields);
-                foreach ($members as $m) {
-                    $db->update('students', $fields, 'id = ?', [(int) $m['id']]);
-                }
-                $conn->commit();
-            } catch (InvalidArgumentException $e) {
-                $conn->rollBack();
-                echo json_encode(['success' => false, 'message' => $e->getMessage()]);
-                exit;
-            } catch (Exception $e) {
-                $conn->rollBack();
-                throw $e;
-            }
-
-            echo json_encode([
-                'success' => true,
-                'message' => 'Section updated. ' . count($members) . ' student(s) moved to ' . $newSection . '.',
-                'updated' => count($members),
-                'path' => mlf_path($fields),
-            ]);
-            exit;
-        }
-
-        // ─── AUTO-ASSIGN SECTIONS ────────────────────────────
-        // The headline write. Fills the gaps in existing sections
-        // first and only opens a new code once every existing one is
-        // at the cap, so re-running it is close to a no-op: students
-        // already placed keep the code they have.
-        if ($action === 'assign_sections') {
-            $requestedMax = isset($input['max_per_section']) ? (int) $input['max_per_section'] : $maxPerSection;
-            // A cap of 0 or 10000 both produce a list no office can act
-            // on, and neither is a number anyone meant to type. Fall
-            // back to the configured cap rather than honouring it.
-            if ($requestedMax < 1 || $requestedMax > 500) {
-                $requestedMax = $maxPerSection;
-            }
-
-            $result = autoAssignStudentSections($requestedMax);
-
-            $message = $result['updated'] > 0
-                ? 'Assigned ' . $result['updated'] . ' student(s) to a section.'
-                : 'No enrolled students with a year level are waiting for a section.';
-            if ($result['skipped'] > 0) {
-                $message .= ' ' . $result['skipped'] . ' student(s) skipped: missing year level or SHS strand.';
-            }
-
-            echo json_encode([
-                'success' => true,
-                'message' => $message,
-                'max_per_section' => $requestedMax,
-                'updated' => $result['updated'],
-                'skipped' => $result['skipped'],
-                'sections' => $result['sections'],
-            ]);
-            exit;
-        }
-
-        echo json_encode(['success' => false, 'message' => 'Unknown action.']);
-        exit;
     }
-
-    http_response_code(405);
-    echo json_encode(['success' => false, 'message' => 'Method not allowed.']);
-} catch (Exception $e) {
-    json_error($e);
+    $versions = $periodId ? $db->fetchAll('SELECT version, published_at FROM masterlist_period_editions
+        WHERE period_id=? ORDER BY version DESC', [$periodId]) : [];
+    foreach ($feeds as &$feed) {
+        if ($feed) {
+            unset($feed['records'], $feed['content_hash']);
+            if ($programs !== null) unset($feed['row_count']);
+        }
+    }
+    unset($feed);
+    masterlistReply(200, ['success' => true, 'rows' => masterlistScope($roster['rows'], $programs),
+        'issues' => masterlistScope($roster['issues'], $programs), 'feeds' => $feeds, 'versions' => $versions,
+        'connections' => array_map(static fn($token) => $token !== '', masterlistSourceTokens()),
+        'version' => $version ?: null]);
+} catch (Throwable $error) {
+    if ($db->inTransaction()) $db->rollBack();
+    if ($error instanceof InvalidArgumentException || $error instanceof DomainException) {
+        masterlistReply($error instanceof DomainException ? 409 : 422, ['success' => false, 'message' => $error->getMessage()]);
+    }
+    error_log('[masterlist] ' . $error);
+    masterlistReply(500, ['success' => false, 'message' => 'The Masterlist request could not be completed.']);
 }

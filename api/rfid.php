@@ -29,6 +29,48 @@ $action = $_GET['action'] ?? '';
 
 try {
     $db = Database::getInstance();
+    if ($method === 'POST' && $action === 'kiosk-assist') {
+        requireCsrf();
+        if (!in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true)) {
+            http_response_code(403);
+            echo json_encode(['success' => false, 'message' => 'Administrator access is required.']);
+            exit;
+        }
+        require_once __DIR__ . '/../shared/functions.php';
+        require_once __DIR__ . '/../shared/rfid_helpers.php';
+        $input = json_decode(file_get_contents('php://input'), true);
+        $enabled = $input['enabled'] ?? null;
+        if (!$id || !is_bool($enabled)) {
+            http_response_code(422);
+            echo json_encode(['success' => false, 'message' => 'Choose a card and an Assist action.']);
+            exit;
+        }
+        $db->beginTransaction();
+        try {
+            $card = $db->fetchOne('SELECT r.*, s.status AS student_status FROM rfid_cards r
+                LEFT JOIN students s ON s.id=r.student_id WHERE r.id=? FOR UPDATE', [$id]);
+            if (!$card || !array_key_exists('assist_owner_id', $card) || ($enabled && !rfidAssistEligible($card))) {
+                $db->rollBack();
+                http_response_code(409);
+                echo json_encode(['success' => false, 'message' => 'Assist is available for active RFID cards assigned to active or enrolled students.']);
+                exit;
+            }
+            $previous = $card['assist_owner_id'] === null ? null : (int) $card['assist_owner_id'];
+            $owner = $enabled ? (int) $card['student_id'] : null;
+            if ($previous !== $owner) {
+                $db->update('rfid_cards', ['assist_owner_id' => $owner], 'id = ?', [$id]);
+                writeAuditActivity($db, $_SESSION['user_id'], $enabled ? 'rfid_assist_grant' : 'rfid_assist_revoke',
+                    null, 'rfid_cards', $id, ['assistant_student_id' => $previous], ['assistant_student_id' => $owner]);
+            }
+            $db->commit();
+        } catch (Throwable $e) {
+            $db->rollBack();
+            throw $e;
+        }
+        echo json_encode(['success' => true, 'message' => $enabled ? 'Kiosk Assist granted.' : 'Kiosk Assist revoked.']);
+        exit;
+    }
+
     if ($method === 'POST' && ($action === 'quick-assign' || $action === '')) {
         requireCsrf();
         require_once __DIR__ . '/../shared/rfid_assignment.php';

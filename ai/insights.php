@@ -69,56 +69,6 @@ include '../includes/sidebar.php';
    ============================================================ */
 body[data-page="insights"]{background:#f5f7fb;color:#0f172a}
 
-/* ── Page header ───────────────────────────────── */
-body[data-page="insights"] .header{
-    display:flex;align-items:flex-end;justify-content:space-between;gap:20px;
-    flex-wrap:wrap;margin:0 0 16px;padding:25px 27px;
-    border:1px solid #c7d7fe;border-radius:19px;
-    background:linear-gradient(120deg,#eff6ff,#fff 68%);
-    box-shadow:0 10px 30px rgba(37,99,235,.08);
-}
-body[data-page="insights"] .header .title h1{
-    margin:0 0 5px;font-size:28px;line-height:1.1;letter-spacing:-.03em;color:#172554;
-}
-body[data-page="insights"] .header .title h1 i{display:none}
-body[data-page="insights"] .header .title p{
-    margin:0;max-width:620px;font-size:12.5px;line-height:1.5;color:#64748b;
-}
-body[data-page="insights"] .ins-kicker{
-    display:flex;align-items:center;gap:7px;margin-bottom:7px;color:#1d4ed8;
-    font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
-}
-body[data-page="insights"] .ins-kicker i{font-size:11px}
-body[data-page="insights"] .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-
-/* ── Reporting Period control ─────────────────────── */
-body[data-page="insights"] .period-control{
-    display:flex;align-items:center;gap:8px;background:#fff;
-    border:1px solid #e2e8f0;border-radius:12px;padding:6px 10px;
-    box-shadow:0 1px 3px rgba(15,23,42,.04);
-}
-body[data-page="insights"] .period-control label{
-    font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
-    color:#64748b;display:flex;align-items:center;gap:6px;white-space:nowrap;margin:0;
-}
-body[data-page="insights"] .period-control select{
-    border:1.5px solid #e2e8f0;border-radius:8px;padding:6px 10px;font-size:13px;
-    font-family:inherit;color:#1e293b;background:#fff;outline:none;cursor:pointer;
-}
-body[data-page="insights"] .period-control select:focus{
-    border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.1);
-}
-body[data-page="insights"] .period-control.is-busy{opacity:.6;pointer-events:none}
-
-/* ── KPI metric strip ─────────────────────────────
-   Same connected strip as the other registrar pages. The trend
-   badge sits in the reserved top slot and the breakdown sits
-   under a hairline; the per-card tone colour becomes the inset
-   accent bar, which is what the icon tile used to carry (the
-   tile is gone, so the strip reads as one unit).
-   The inner class names are kept as-is: js/insights.js
-   renderCards() queries .stat-value/.stat-label/.stat-trend/
-   .stat-footer/.dot and the [data-card] attribute. */
 body[data-page="insights"] .stats-grid.ins-stats{
     display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;
     margin:0 0 16px;background:#fff;border:1px solid #dbeafe;border-radius:16px;
@@ -173,20 +123,6 @@ body[data-page="insights"] .ins-stat .stat-footer .dot.red{background:#dc2626}
 body[data-page="insights"] .ins-stat .stat-footer-text{
     font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
-
-/* ── Section divider ────────────────────────────── */
-body[data-page="insights"] .ai-section-title{
-    display:flex;align-items:center;gap:14px;margin:22px 0 14px;
-}
-body[data-page="insights"] .ai-section-title span{
-    font-size:11px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;
-    color:#64748b;white-space:nowrap;
-}
-body[data-page="insights"] .ai-section-title::before,
-body[data-page="insights"] .ai-section-title::after{content:'';height:1px;background:#e2e8f0;flex:1}
-/* Left-aligned label + trailing rule only; the leading rule pushed the
-   label away from the panel edge it describes. */
-body[data-page="insights"] .ai-section-title::before{display:none}
 
 /* ── Chart cards ──────────────────────────────────
    The card header becomes the same #f8faff band the list
@@ -304,7 +240,7 @@ body[data-page="insights"] .ai-report-figures{
     /* An appendix is not the next paragraph. The 6px solid cap over the
        hairline is the visual full stop between the model's argument and
        the numbers it was derived from. */
-    border-top:6px solid #0f172a;
+    border-top:3px solid #7694bd;
 }
 body[data-page="insights"] .ai-report-figures-head{
     display:flex;align-items:center;gap:9px;padding:11px 16px;
@@ -331,27 +267,10 @@ body[data-page="insights"] .ai-source-badge{
     background:#ecfdf5;color:#047857;
 }
 body[data-page="insights"] .ai-source-badge.is-fallback{background:#fef3c7;color:#b45309}
-// The whole report is ONE centred column of text, not seven independently
-   // capped ones. The previous version capped each paragraph and bullet list
-   // at 70ch, which is correct for reading but wrong in a wide dashboard
-   // card: the text hugged the left edge and left a large void down the
-   // right, so the card looked broken rather than typeset.
-   //
-   // Constraining the column instead - and centring it - gives the same
-   // readable measure with balanced gutters on both sides, so the whitespace
-   // reads as margin rather than as something missing.
-   //
-   // max-width:min() so a narrow window wins on its own and the column never
-   // needs a breakpoint to stop overflowing.
-   body[data-page="insights"] .ai-report-output{
+body[data-page="insights"] .ai-report-output{
     max-width:min(76ch, 100%);margin-inline:auto;
     font-size:14px;line-height:1.7;color:#1e293b;
 }
-body[data-page="insights"] .ai-report-output .ai-report-title{
-    font-size:15px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;
-    color:#0f172a;margin:0 0 14px;display:flex;align-items:center;gap:9px;
-}
-body[data-page="insights"] .ai-report-output .ai-report-title i{color:#7c3aed}
 /* ── The seven sections ──────────────────────────────────────────
    These were seven bordered cards stacked on each other. At the old
    length that read fine. The report is now 700-1000 words across seven
@@ -373,12 +292,7 @@ body[data-page="insights"] .report-section{
     background:none;border:0;border-radius:0;
     padding:20px 0 6px;margin:0;border-top:1px solid #e2e8f0;
 }
-/* The first section follows the .ai-report-title block, so it is NOT the
-   first child of #reportOutput. Using :first-child here silently did
-   nothing and left a stray rule 14px below the title, which read as a
-   double separator. The adjacent-sibling selector is what actually
-   matches. */
-body[data-page="insights"] .ai-report-title + .report-section{
+body[data-page="insights"] .report-section:first-child{
     border-top:0;padding-top:4px;
 }
 body[data-page="insights"] .report-section-head{
@@ -428,72 +342,135 @@ body[data-page="insights"] .ai-export-menu a{
 body[data-page="insights"] .ai-export-menu a:hover{background:#f1f5f9}
 body[data-page="insights"] .ai-export-menu.is-open{display:block}
 
-@media (max-width:1200px){
-    body[data-page="insights"] .stats-grid.ins-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-    body[data-page="insights"] .ins-stat:nth-child(2n){border-right:0}
-    body[data-page="insights"] .ins-stat:nth-child(-n+2){border-bottom:1px solid #e2e8f0}
-}
-@media (max-width:1100px){
-    body[data-page="insights"] .chart-grid.pie-first{grid-template-columns:1fr}
-}
-@media (max-width:640px){
-    body[data-page="insights"] .stats-grid.ins-stats{grid-template-columns:1fr}
-    body[data-page="insights"] .ins-stat{border-right:0}
-    body[data-page="insights"] .ins-stat + .ins-stat{border-bottom:1px solid #e2e8f0}
-    body[data-page="insights"] .header{padding:21px 18px}
-    body[data-page="insights"] .header-actions{width:100%}
-    body[data-page="insights"] .period-control{width:100%;justify-content:space-between}
-    body[data-page="insights"] .period-control select{flex:1;min-width:0}
-    body[data-page="insights"] .chart-card .card-header{flex-direction:column;gap:10px}
-}
 @media (prefers-reduced-motion:reduce){
     body[data-page="insights"] .ins-stat{transition:none}
     body[data-page="insights"] .chart-card{transition:none}
 }
+
+.ins-workspace {
+    --ins-line:#d3e0f3;
+    --ins-ink:#142d53;
+    --ins-muted:#506785;
+    --ins-blue:#1855c5;
+    container:insights / inline-size;
+}
+.ins-workspace :is(button,a,select):focus-visible { outline:2px solid var(--ins-blue); outline-offset:2px; }
+.ins-toolbar {
+    display:flex; flex-wrap:wrap; align-items:center; gap:12px 16px;
+    padding:14px 16px; margin-bottom:20px; border:1px solid var(--ins-line);
+    border-radius:14px; background:#fff; box-shadow:0 4px 14px #213a7210;
+}
+.ins-scope { display:flex; align-items:center; flex:1 1 190px; gap:10px; }
+.ins-scope h2,.ins-section-head h2 { margin:0; color:var(--ins-ink); font-size:16px; font-weight:750; }
+.ins-scope p { margin:3px 0 0; color:var(--ins-muted); font-size:12px; }
+.ins-period-icon,.ins-stat-icon { display:grid; place-items:center; flex:0 0 38px; height:38px; border-radius:9px; color:#184eb7; background:#e8efff; }
+.period-control { display:grid; grid-template-columns:minmax(104px,1fr) minmax(75px,.66fr); gap:4px 8px; min-width:0; }
+.period-control label { grid-row:1; color:var(--ins-muted); font-size:11px; font-weight:700; }
+.period-control select,.period-control .bcp-select { grid-row:2; width:100%; min-width:0; }
+.period-control select { box-sizing:border-box; min-height:42px; padding:6px 8px; border:1px solid var(--ins-line); border-radius:8px; color:var(--ins-ink); background:#fff; font:inherit; }
+.period-control.is-busy { opacity:.65; }
+.ins-report-link { box-sizing:border-box; min-height:42px; margin-top:16px; }
+.ins-period-error { flex:1 1 100%; margin:0; padding:8px 10px; border-radius:8px; background:#fff0f2; color:#932539; font-size:13px; }
+.ins-section-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px; margin:18px 0 9px; }
+.ins-section-head > span { color:var(--ins-muted); font-size:12px; font-weight:650; }
+body[data-page="insights"] .ins-stat { min-width:0; padding:12px 14px 14px; }
+body[data-page="insights"] .ins-stat::after { left:14px; right:14px; }
+.ins-stat .ins-stat-icon { flex-basis:32px; height:32px; font-size:14px; }
+.ins-stat.tone-green .ins-stat-icon { background:#e1f6eb; color:#0f6a46; }
+.ins-stat.tone-yellow .ins-stat-icon { background:#fff1d9; color:#85500d; }
+.ins-stat.tone-purple .ins-stat-icon { background:#f0eaff; color:#6332a7; }
+body[data-page="insights"] .ins-stat .stat-footer-text { color:var(--ins-muted); white-space:normal; overflow-wrap:anywhere; }
+body[data-page="insights"] .ins-stat:hover { border-right-color:#e2e8f0; }
+body[data-page="insights"] .ins-workspace .chart-grid { grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:stretch; margin-bottom:18px; }
+body[data-page="insights"] .ins-workspace .chart-grid.pie-first { grid-template-columns:minmax(0,2fr) minmax(0,3fr); }
+.ins-workspace .chart-grid .chart-card { display:flex; flex-direction:column; min-width:0; }
+body[data-page="insights"] .ins-workspace .chart-card .card-header { min-height:60px; box-sizing:border-box; align-items:center; flex-wrap:wrap; padding:12px 15px; background:#f2f6fd; }
+body[data-page="insights"] .ins-workspace .chart-card .card-subtitle { color:var(--ins-muted); }
+body[data-page="insights"] .ins-workspace .chart-card .card-body { padding:13px 15px 15px; }
+body[data-page="insights"] .ins-workspace .chart-grid .card-body { box-sizing:border-box; height:300px; flex:1 0 300px; min-height:0; }
+body[data-page="insights"] .ins-workspace .ins-activity .ai-rfid-body { display:grid; grid-template-columns:minmax(0,1fr); align-content:center; gap:10px; }
+body[data-page="insights"] .ins-workspace .ai-mini-chart { height:105px; }
+body[data-page="insights"] .ins-workspace .ai-mini-label { margin-bottom:3px; }
+.ins-workspace .ai-mini-chart:has(.ai-empty-note[style*="block"]) canvas { visibility:hidden; }
+body[data-page="insights"] .ins-workspace .ai-mini-chart .ai-empty-note { position:absolute; inset:auto 0; top:35%; padding:0; color:var(--ins-muted); }
+body[data-page="insights"] .ins-workspace .ai-program-empty :is(p,span) { color:var(--ins-muted); }
+body[data-page="insights"] .ins-workspace .ai-program-empty i { color:var(--ins-blue); }
+.ins-workspace #insight-report { scroll-margin-top:12px; margin:22px 0 0; }
+body[data-page="insights"] .ins-workspace .ai-report-card .card-header { gap:10px; }
+.ins-workspace .ai-report-actions .btn { min-height:40px; }
+body[data-page="insights"] .ins-workspace .ai-report-empty,
+body[data-page="insights"] .ins-workspace .ai-report-loading { border:1px dashed #bdcfea; border-radius:10px; padding:24px 14px; background:#f8faff; color:var(--ins-muted); }
+body[data-page="insights"] .ins-workspace .ai-report-empty i { color:var(--ins-blue); font-size:22px; }
+body[data-page="insights"] .ins-workspace .ai-report-empty p { color:var(--ins-ink); }
+body[data-page="insights"] .ins-workspace .ai-report-output { padding:0; }
+body[data-page="insights"] .ins-workspace .report-section { background:#fff; border-color:var(--ins-line); }
+body[data-page="insights"] .ins-workspace .ai-report-card .ai-export-menu { right:0; left:auto; }
+body[data-page="insights"] .ins-workspace .ai-report-card { overflow:visible; }
+body[data-page="insights"] .ins-workspace .ai-report-card .card-header { border-radius:15px 15px 0 0; }
+body[data-page="insights"] .ins-workspace .ai-report-card .card-body { border-radius:0 0 15px 15px; }
+@container insights (max-width:790px) {
+    body[data-page="insights"] .stats-grid.ins-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    body[data-page="insights"] .ins-stat:nth-child(2n) { border-right:0; }
+    body[data-page="insights"] .ins-stat:nth-child(-n+2) { border-bottom:1px solid var(--ins-line); }
+}
+@container insights (max-width:640px) {
+    body[data-page="insights"] .ins-workspace .chart-grid { grid-template-columns:minmax(0,1fr); }
+    body[data-page="insights"] .ins-workspace .chart-grid.pie-first { grid-template-columns:minmax(0,1fr); }
+    .ins-toolbar { gap:10px; }
+    .ins-scope { flex-basis:100%; }
+    .period-control { flex:1 1 180px; }
+    .ins-report-link { min-height:44px; }
+}
+@container insights (max-width:360px) {
+    .ins-report-link { margin-top:0; }
+    body[data-page="insights"] .ins-stat .stat-top { gap:3px; }
+    .ins-stat .ins-stat-icon { flex-basis:27px; height:27px; font-size:12px; }
+}
+@media (max-width:768px) {
+    body[data-page="insights"] main.dashboard-main { margin-left:0!important; width:100%!important; max-width:100%!important; padding:60px 12px 24px; }
+}
 </style>
 
 <main class="dashboard-main">
-    <div class="dashboard-container">
+    <div class="dashboard-container ins-workspace">
 
-        <!-- ── Page header ─────────────────────────────────────── -->
-        <header class="header">
-            <div class="title">
-                <div class="ins-kicker"><i class="fa-solid fa-chart-line"></i> Registrar intelligence</div>
-                <h1><i class="fas fa-chart-line" style="color:#2563eb;margin-right:8px;"></i>Intelligent Analytics and Reports</h1>
-                <p>AI-assisted interpretation of registrar data for the selected reporting period</p>
-            </div>
-            <div class="header-actions">
-                <div class="period-control" id="periodControl">
-                    <label for="reportMonth"><i class="fas fa-calendar-days"></i> Reporting Period</label>
-                    <select id="reportMonth" aria-label="Reporting month">
-                        <?php for ($m = 1; $m <= 12; $m++): ?>
-                            <option value="<?= $m ?>" <?= $m === $period['month'] ? 'selected' : '' ?>>
-                                <?= date('F', mktime(0, 0, 0, $m, 1)) ?>
-                            </option>
-                        <?php endfor; ?>
-                    </select>
-                    <select id="reportYear" aria-label="Reporting year">
-                        <?php for ($y = $currentYear; $y >= $currentYear - 4; $y--): ?>
-                            <option value="<?= $y ?>" <?= $y === $period['year'] ? 'selected' : '' ?>><?= $y ?></option>
-                        <?php endfor; ?>
-                    </select>
-                </div>
-                <button type="button" class="btn btn-primary" id="generateBtn">
-                    <i class="fas fa-wand-magic-sparkles"></i> Generate AI Insight
-                </button>
-            </div>
-        </header>
+        <?php
+        $header_title = $page_title;
+        $header_subtitle = 'Registrar analytics';
+        $header_description = 'Review monthly trends across student records, document requests, RFID, and queue activity.';
+        $header_icon = 'fa-chart-line';
+        include '../includes/page-header.php';
+        ?>
 
-        <!-- ── KPI metric strip ────────────────────────────────────
-             Connected strip, same as the other registrar pages. The
-             icon tile is gone: the tone colour now rides the inset
-             accent bar, so the four cells read as one unit.
-             Class names inside are unchanged because
-             js/insights.js renderCards() targets them. -->
+        <section class="ins-toolbar" aria-label="Reporting controls">
+            <div class="ins-scope">
+                <span class="ins-period-icon"><i class="fas fa-calendar-days" aria-hidden="true"></i></span>
+                <div><h2>Reporting period</h2><p id="insComparison" role="status">Compared with <?= htmlspecialchars($period['prev_label']) ?></p></div>
+            </div>
+            <div id="periodControl" class="period-control">
+                <label for="reportMonth">Month</label>
+                <select id="reportMonth">
+                    <?php for ($m = 1; $m <= 12; $m++): ?>
+                        <option value="<?= $m ?>" <?= $m === $period['month'] ? 'selected' : '' ?>><?= date('F', mktime(0, 0, 0, $m, 1)) ?></option>
+                    <?php endfor; ?>
+                </select>
+                <label for="reportYear">Year</label>
+                <select id="reportYear">
+                    <?php for ($y = $currentYear; $y >= $currentYear - 4; $y--): ?>
+                        <option value="<?= $y ?>" <?= $y === $period['year'] ? 'selected' : '' ?>><?= $y ?></option>
+                    <?php endfor; ?>
+                </select>
+            </div>
+            <a href="#insight-report" class="btn btn-light ins-report-link"><i class="fas fa-arrow-down" aria-hidden="true"></i> AI report</a>
+            <p id="insPeriodError" class="ins-period-error" role="alert" hidden></p>
+        </section>
+
+        <div class="ins-section-head"><h2>Monthly overview</h2><span id="insOverviewPeriod"><?= htmlspecialchars($period['label']) ?></span></div>
         <div class="stats-grid ins-stats dashboard-section" id="statCards">
             <?php foreach ($cards as $card): ?>
                 <div class="ins-stat tone-<?= htmlspecialchars($card['tone']) ?>" data-card="<?= htmlspecialchars($card['key']) ?>">
                     <div class="stat-top">
+                        <span class="ins-stat-icon"><i class="fas <?= htmlspecialchars($card['icon'] ?? 'fa-chart-simple') ?>" aria-hidden="true"></i></span>
                         <span class="stat-trend <?= htmlspecialchars($card['badge']['dir']) ?>" title="Compared with <?= htmlspecialchars($period['prev_label']) ?>">
                             <i class="fas <?= $trendIcon[$card['badge']['dir']] ?? 'fa-minus' ?>"></i>
                             <span class="stat-trend-text"><?= htmlspecialchars($card['badge']['text']) ?></span>
@@ -510,30 +487,30 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
         </div>
 
         <!-- ── Student Population Overview ─────────────────────── -->
-        <div class="ai-section-title"><span>Student Population Overview</span></div>
+        <div class="ins-section-head"><h2>Student population</h2></div>
 
         <!-- 1 & 2 · Student status + program distribution -->
         <div class="chart-grid pie-first dashboard-section">
             <div class="chart-card">
                 <div class="card-header">
                     <div>
-                        <div class="card-title"><i class="fas fa-chart-pie"></i> Student Status Distribution</div>
-                        <div class="card-subtitle">Active, enrolled, alumni, graduate, dropped, transferred</div>
+                        <div class="card-title"><i class="fas fa-chart-pie"></i> Student status</div>
+                        <div class="card-subtitle">Current academic standing</div>
                     </div>
-                    <span class="card-badge" id="statusBadge"><?= htmlspecialchars($period['label']) ?></span>
+                    <span class="card-badge">Current</span>
                 </div>
-                <div class="card-body"><canvas id="statusChart"></canvas></div>
+                <div class="card-body"><canvas id="statusChart" role="img" aria-label="Student counts by status"></canvas></div>
             </div>
             <div class="chart-card">
                 <div class="card-header">
                     <div>
-                        <div class="card-title"><i class="fas fa-th-large"></i> Student Program Distribution</div>
-                        <div class="card-subtitle">Ranked by enrollment — the dark cap marks students who arrived this period</div>
+                        <div class="card-title"><i class="fas fa-th-large"></i> Students by program</div>
+                        <div class="card-subtitle">Current enrollment, with new students shown in dark blue</div>
                     </div>
                     <span class="card-badge" id="programBadge">Top 8</span>
                 </div>
                 <div class="card-body ai-program-body">
-                    <canvas id="programChart"></canvas>
+                    <canvas id="programChart" role="img" aria-label="Student counts by program"></canvas>
                     <div class="ai-program-empty" id="programEmptyNote">
                         <i class="fas fa-graduation-cap"></i>
                         <p>No students on record for this period</p>
@@ -543,22 +520,22 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
             </div>
         </div>
 
-        <!-- 3 & 4 · Document transactions + RFID -->
-        <div class="chart-grid dashboard-section">
+        <div class="ins-section-head"><h2>Registrar activity</h2></div>
+        <div class="chart-grid ins-activity dashboard-section">
             <div class="chart-card">
                 <div class="card-header">
                     <div>
-                        <div class="card-title"><i class="fas fa-file-lines"></i> Document Transaction Overview</div>
+                        <div class="card-title"><i class="fas fa-file-lines"></i> Document requests</div>
                         <div class="card-subtitle">Requests by document type and workflow stage</div>
                     </div>
                     <span class="card-badge" id="docBadge"><?= htmlspecialchars($period['label']) ?></span>
                 </div>
-                <div class="card-body"><canvas id="docChart"></canvas></div>
+                <div class="card-body"><canvas id="docChart" role="img" aria-label="Document requests by type and stage"></canvas></div>
             </div>
             <div class="chart-card">
                 <div class="card-header">
                     <div>
-                        <div class="card-title"><i class="fas fa-id-card"></i> RFID Overview</div>
+                        <div class="card-title"><i class="fas fa-id-card"></i> RFID cards</div>
                         <div class="card-subtitle" id="rfidSubtitle">Card lifecycle and activity</div>
                     </div>
                     <span class="card-badge" id="rfidBadge">12 Months</span>
@@ -567,31 +544,31 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                     <div>
                         <div class="ai-mini-label">Cards by status</div>
                         <div class="ai-mini-chart">
-                            <canvas id="rfidChart"></canvas>
+                            <canvas id="rfidChart" role="img" aria-label="RFID card counts by status"></canvas>
                             <div class="ai-empty-note" id="rfidEmptyNote" style="display:none;">No RFID cards issued yet.</div>
                         </div>
                     </div>
                     <div>
                         <div class="ai-mini-label" id="rfidTrendLabel">Activity — last 12 months</div>
-                        <div class="ai-mini-chart"><canvas id="rfidTrendChart"></canvas></div>
+                        <div class="ai-mini-chart"><canvas id="rfidTrendChart" role="img" aria-label="Monthly RFID activity"></canvas></div>
                     </div>
                 </div>
             </div>
         </div>
 
         <!-- ── AI ANALYSIS REPORT ──────────────────────────────── -->
-        <div class="chart-card ai-report-card dashboard-section">
+        <section class="chart-card ai-report-card dashboard-section" id="insight-report" aria-labelledby="insightReportTitle">
             <div class="card-header">
                 <div>
-                    <div class="card-title"><i class="fas fa-robot" style="color:#7c3aed;"></i> AI ANALYSIS REPORT</div>
-                    <div class="card-subtitle">Generate an AI-assisted analysis of the registrar data.</div>
+                    <h2 class="card-title" id="insightReportTitle"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> AI analysis report</h2>
+                    <div class="card-subtitle">Summarize the selected month and identify follow-up actions.</div>
                 </div>
                 <div class="ai-report-actions">
                     <button type="button" class="btn btn-secondary" id="printBtn" style="display:none;">
                         <i class="fas fa-print"></i> Print
                     </button>
                     <div class="ai-export-wrap">
-                        <button type="button" class="btn btn-secondary" id="exportBtn" style="display:none;">
+                        <button type="button" class="btn btn-secondary" id="exportBtn" aria-expanded="false" aria-controls="exportMenu" style="display:none;">
                             <i class="fas fa-download"></i> Export <i class="fas fa-caret-down" style="margin-left:4px;"></i>
                         </button>
                         <div class="ai-export-menu" id="exportMenu">
@@ -599,10 +576,11 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                             <a href="#" id="exportTxt"><i class="fas fa-file-lines"></i> Export TXT</a>
                         </div>
                     </div>
+                    <button type="button" class="btn btn-primary" id="generateBtn"><i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i> Generate AI Insight</button>
                 </div>
             </div>
             <div class="card-body">
-                <div class="ai-report-error" id="reportError"></div>
+                <div class="ai-report-error" id="reportError" role="alert"></div>
 
                 <?php // Shown ONLY when the gateway did not answer. Amber, and it
                 // is a full block rather than a badge, because the previous
@@ -610,9 +588,7 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                 // had no way to know. See aiInsightFiguresMarkdown(). ?>
                 <div class="ai-report-unavailable" id="reportUnavailable">
                     <strong>No AI analysis was produced for this period.</strong>
-                    The figures below are measured directly from the database and are
-                    accurate. Nothing here was interpreted, and no patterns were inferred -
-                    that requires the AI service, which could not be reached.
+                    Database figures are available below. The AI service did not return an interpretation.
                     <code id="reportUnavailableReason"></code>
                 </div>
 
@@ -627,7 +603,7 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                     <span>Choose a reporting period, then select Generate AI Insight.</span>
                 </div>
 
-                <div class="ai-report-loading" id="reportLoading">
+                <div class="ai-report-loading" id="reportLoading" role="status">
                     <div class="spinner"></div>
                     <p style="margin:0;font-size:13px;color:#64748b;" id="reportLoadingText">Analysing registrar data…</p>
                 </div>
@@ -639,7 +615,7 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                 <div class="ai-report-figures" id="reportFigures">
                     <div class="ai-report-figures-head">
                         <i class="fas fa-table-list" aria-hidden="true"></i>
-                        Measured figures · straight from the database
+                        Measured figures
                     </div>
                     <div class="ai-report-figures-body" id="reportFiguresBody"></div>
                 </div>
@@ -649,7 +625,7 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                     AI-generated information is provided for administrative reference.
                 </div>
             </div>
-        </div>
+        </section>
 
         <!-- Period + chart payload for js/insights.js (first paint is server-rendered) -->
         <script type="application/json" id="insightsData"><?= json_encode([
@@ -665,7 +641,7 @@ body[data-page="insights"] .ai-export-menu.is-open{display:block}
                 'data'   => '../api/ai-insights-data.php',
                 'report' => '../api/ai-insights-report.php',
             ],
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?></script>
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_INVALID_UTF8_SUBSTITUTE) ?></script>
 
     </div><!-- /.dashboard-container -->
 </main>

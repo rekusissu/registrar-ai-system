@@ -21,11 +21,18 @@ $page_scripts = $page_scripts ?? [];
     <script src="<?= $APP_ROOT ?>js/searchable-select.js?v=<?= filemtime(__DIR__ . '/../js/searchable-select.js') ?>"></script>
 
     <!-- Idle session warning (auto logout with grace period) -->
+    <?php if (!empty($_SESSION['user_id'])):
+        $sessionTimeout = defined('SESSION_IDLE_TIMEOUT') ? (int) SESSION_IDLE_TIMEOUT : 1200;
+        $sessionElapsed = max(0, time() - (int) ($_SESSION['last_activity'] ?? time()));
+    ?>
+    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/session-warning.css?v=<?= filemtime(__DIR__ . '/../css/session-warning.css') ?>">
     <script>
-        window.BcpSessionTimeout = <?= defined('SESSION_IDLE_TIMEOUT') ? (int) SESSION_IDLE_TIMEOUT : 1200 ?>;
-        window.BcpAppRoot = "<?= isset($APP_ROOT) ? addslashes((string) $APP_ROOT) : './' ?>";
+        window.BcpSessionTimeout = <?= $sessionTimeout ?>;
+        window.BcpSessionRemaining = <?= max(0, $sessionTimeout - $sessionElapsed) ?>;
+        window.BcpAppRoot = <?= json_encode($APP_ROOT ?? './', JSON_HEX_TAG) ?>;
     </script>
-    <script src="<?= $APP_ROOT ?>js/session-warning.js"></script>
+    <script src="<?= $APP_ROOT ?>js/session-warning.js?v=<?= filemtime(__DIR__ . '/../js/session-warning.js') ?>"></script>
+    <?php endif; ?>
 
     <!-- Chart.js (if needed) -->
     <?php if (isset($use_chart) && $use_chart === true): ?>
@@ -61,31 +68,6 @@ $page_scripts = $page_scripts ?? [];
         <script>
             <?= $inline_scripts ?>
         </script>
-    <?php endif; ?>
-
-    <?php if (!empty($visionGuardEnabled)): ?>
-    <aside id="visionGuard" class="vision-guard" aria-label="Screen privacy guard">
-        <span role="status">Screen guard off.</span>
-        <button type="button" class="vision-control">Start screen guard</button>
-        <?php if (in_array($_SESSION['role'] ?? '', ['super_admin', 'registrar_admin'], true)): ?>
-        <a href="<?= $APP_ROOT ?>registrar/privacy-incidents.php">Incidents</a>
-        <?php endif; ?>
-    </aside>
-    <dialog id="visionCover" class="vision-dialog vision-cover" aria-labelledby="visionCoverTitle">
-        <div>
-            <h2 id="visionCoverTitle">Student records hidden</h2>
-            <p>A raised phone was detected near this screen.</p>
-            <form>
-                <label for="visionUnlockPassword">Account password</label>
-                <input id="visionUnlockPassword" class="form-control" type="password" autocomplete="current-password" required>
-                <p role="status"></p>
-                <div class="vision-actions"><button type="submit" data-primary>Unlock records</button></div>
-            </form>
-        </div>
-    </dialog>
-    <?php if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') !== 'file-storage.php'): ?>
-    <script defer src="<?= $APP_ROOT ?>js/registrar-vision.js?v=<?= filemtime(__DIR__ . '/../js/registrar-vision.js') ?>"></script>
-    <?php endif; ?>
     <?php endif; ?>
 
     <!-- Student AI chat widget (student role only) -->

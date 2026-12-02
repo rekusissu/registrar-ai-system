@@ -1,0 +1,20 @@
+CREATE TABLE IF NOT EXISTS student_health_log (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NOT NULL,
+    entry_date DATE NOT NULL,
+    category ENUM('document','reported_concern','referral','accommodation','follow_up') NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    notes TEXT NOT NULL,
+    status ENUM('open','follow_up','closed') NOT NULL DEFAULT 'open',
+    follow_up_date DATE NULL,
+    version INT UNSIGNED NOT NULL DEFAULT 1,
+    created_by INT NULL,
+    updated_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_health_student_date (student_id,entry_date,id),
+    INDEX idx_health_student_status (student_id,status,follow_up_date),
+    FOREIGN KEY (student_id) REFERENCES students(id),
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
+    FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;

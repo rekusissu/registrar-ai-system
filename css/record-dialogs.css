@@ -1,0 +1,316 @@
+/* Shared compact record dialogs for Status Tracker and Academic History. */
+.rc-overlay, .rc-scan-overlay {
+    --rc-ink: #122c55;
+    --rc-muted: #4d6485;
+    --rc-line: #d5e2f5;
+    --rc-surface: #f4f8ff;
+}
+.rc-overlay.rc-overlay {
+    padding: 12px;
+    background: #11274d91;
+    backdrop-filter: blur(4px);
+}
+.rc-overlay .rc-card,
+#studentModal.sv-review-modal .rc-card {
+    display: flex;
+    flex-direction: column;
+    width: min(880px,100%);
+    max-width: none;
+    max-height: min(88dvh,820px);
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid #bcd2f3;
+    border-radius: 16px;
+    background: #fff;
+    color: var(--rc-ink);
+    box-shadow: 0 24px 62px #122c5550;
+}
+.rc-overlay .rc-print { width: min(770px,100%); }
+.rc-overlay .rc-term-check { width: min(680px,100%); }
+.rc-overlay .rc-confirm { width: min(475px,100%); text-align: left; }
+.rc-overlay .rc-head,
+#studentModal.sv-review-modal .rc-head,
+.rc-scan-overlay .rc-head {
+    position: static;
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 0;
+    margin: 0;
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--rc-line);
+    background: linear-gradient(110deg,#fafcff,#edf5ff);
+    color: var(--rc-ink);
+}
+.rc-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.rc-overlay .rc-symbol,
+#studentModal.sv-review-modal .rc-symbol {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    background: linear-gradient(135deg,#146ce9,#1548b4);
+    color: #fff;
+    font-size: 17px;
+}
+.rc-title { min-width: 0; padding-inline-start: 12px; border-inline-start: 1px solid #c9dcf5; }
+.rc-kicker { display: block; margin: 0 0 3px; color: #315d96; font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.rc-overlay .rc-title :is(h2,h3),
+#studentModal.sv-review-modal .rc-title h2,
+.rc-scan-overlay .rc-head h2 {
+    margin: 0;
+    color: var(--rc-ink);
+    font-size: 21px;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+#studentModal.sv-review-modal .rc-title p { margin: 3px 0 0; color: var(--rc-muted); font-size: 12px; }
+.rc-overlay .rc-close,
+#studentModal.sv-review-modal .rc-close,
+.rc-scan-overlay .rc-close {
+    display: grid;
+    place-items: center;
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1px solid #d5e3f8;
+    border-radius: 9px;
+    background: white;
+    color: #254776;
+    font-size: 15px;
+    cursor: pointer;
+}
+.rc-overlay .rc-close:hover, .rc-scan-overlay .rc-close:hover { background: #e8f2ff; }
+.rc-overlay .rc-foot,
+#studentModal.sv-review-modal .rc-foot {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 11px 18px;
+    border-top: 1px solid var(--rc-line);
+    background: #fafcff;
+}
+.rc-foot > small { margin-inline-end: auto; color: var(--rc-muted); }
+.rc-overlay :is(button,a,input,select,textarea):focus-visible, .rc-scan-overlay button:focus-visible {
+    outline: 2px solid #125ad6;
+    outline-offset: 2px;
+}
+.rc-status-body, .rc-confirm-body, .rc-term-check .ah-dialog-body { min-height: 0; overflow: auto; }
+.rc-status-body { padding: 14px 0; background: var(--rc-surface); }
+#studentModal.sv-review-modal .sv-modal-profile { margin: 0 16px 11px; gap: 0; }
+#studentModal.sv-review-modal .sv-modal-profile > div { padding: 11px 13px; min-width: 0; overflow-wrap: anywhere; }
+#studentModal.sv-review-modal .sv-modal-profile small { color: #4c6384; margin-bottom: 4px; }
+#studentModal.sv-review-modal .st-modal-tabs { margin: 0 16px 13px; border: 1px solid var(--rc-line); background: #eff5ff; }
+#studentModal.sv-review-modal .st-modal-tabs button.on { background: #205bd1; color: white; }
+body[data-page="status-tracker"] #studentModal.sv-review-modal :is(.st-case,.st-modal-timeline,.st-change) { margin: 0 16px; }
+#studentModal.sv-review-modal .st-case-body { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.45fr); gap: 10px; }
+#studentModal.sv-review-modal .st-case-col { min-width: 0; overflow-wrap: anywhere; padding: 12px; }
+#studentModal.sv-review-modal .st-case-note { margin-bottom: 10px; }
+.rc-confirm-body { padding: 15px 18px; }
+.rc-confirm-body #stConfirmStudent { margin-top: 0; color: var(--rc-ink); font-weight: 700; }
+.rc-confirm-body #stConfirmError:empty { display: none; }
+.rc-confirm-body .st-confirm-note { color: var(--rc-muted); }
+.rc-scan-overlay .st-drawer-body { background: var(--rc-surface); }
+
+.rc-overlay .aw-identity { background: #f2f7ff; border-color: var(--rc-line); margin: 12px 16px 9px; }
+.rc-history .aw-grade-body { margin: 0; padding: 3px 16px 14px; background: #fff; }
+.rc-history .aw-periods { border-color: var(--rc-line); }
+.rc-history .aw-grades { min-width: 0; }
+.rc-print .ap-body { padding: 4px 16px 14px; overflow: auto; }
+.rc-print .ap-settings, .rc-print .ap-summary { border-color: var(--rc-line); }
+.rc-term-check .ah-dialog-body { padding: 14px 18px; background: var(--rc-surface); }
+@media(max-width:640px) {
+    .rc-overlay .rc-card, #studentModal.sv-review-modal .rc-card { max-height: calc(100dvh - 24px); }
+    .rc-overlay .rc-head, #studentModal.sv-review-modal .rc-head, .rc-scan-overlay .rc-head { padding: 10px; gap: 6px; }
+    .rc-brand { gap: 7px; }
+    .rc-title { padding-inline-start: 7px; }
+    .rc-overlay .rc-title :is(h2,h3), #studentModal.sv-review-modal .rc-title h2 { font-size: 16px; }
+    .rc-overlay .rc-symbol, #studentModal.sv-review-modal .rc-symbol { flex-basis: 34px; width: 34px; height: 34px; }
+    #studentModal.sv-review-modal #btnModalCase { padding: 6px; font-size: 10px; white-space: normal; }
+    #studentModal.sv-review-modal .st-modal-tabs button { gap: 4px; }
+    #studentModal.sv-review-modal .st-case-body { grid-template-columns: minmax(0,1fr); }
+    .rc-overlay .rc-foot { flex-wrap: wrap; padding-inline: 10px; }
+    .rc-overlay .rc-foot > div { flex-wrap: wrap; justify-content: flex-end; }
+}
+@media(prefers-reduced-motion:reduce) { .rc-overlay .rc-card { animation: none; } }
+
+/* Record details use the same neutral surfaces and royal-blue controls as File Storage. */
+body #recordSheet,
+body #printModal,
+body #studentModal,
+body #stConfirm {
+    --rc-ink: #152a4b;
+    --rc-muted: #526681;
+    --rc-line: #dce5f2;
+    --rc-surface: #f7f9fd;
+}
+body #recordSheet .rc-head,
+body #studentModal .rc-head {
+    background: #fbfcff;
+}
+body #studentModal.sv-review-modal .rc-head .rc-title #modalName { color: var(--rc-ink); }
+body #studentModal.sv-review-modal .rc-head .rc-title #modalNumber { color: var(--rc-muted); }
+
+body #studentModal .rc-status-body { padding-top: 0; background: #fff; }
+body #studentModal.sv-review-modal .st-modal-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    gap: 8px;
+    margin: 0 0 15px;
+    padding: 0 16px;
+    border: 0;
+    border-bottom: 1px solid var(--rc-line);
+    border-radius: 0;
+    background: #fff;
+}
+body #studentModal.sv-review-modal .st-modal-tabs button {
+    flex: 0 1 auto;
+    min-height: 44px;
+    padding: 8px 13px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--rc-muted);
+    box-shadow: none;
+}
+body #studentModal.sv-review-modal .st-modal-tabs button.on {
+    border-bottom-color: #2154c4;
+    background: transparent;
+    color: #1c4ab3;
+    box-shadow: none;
+}
+body #studentModal.sv-review-modal .st-modal-tabs button:hover { color: #1c4ab3; }
+body #studentModal.sv-review-modal .sv-modal-profile {
+    grid-template-columns: minmax(120px,.65fr) minmax(0,1.35fr);
+    background: var(--rc-surface);
+    border: 1px solid var(--rc-line);
+    border-radius: 10px;
+    margin-bottom: 15px;
+}
+body #studentModal.sv-review-modal .sv-modal-profile small { color: var(--rc-muted); }
+body #studentModal.sv-review-modal .sv-modal-profile strong { color: var(--rc-ink); }
+body #studentModal.sv-review-modal .st-case-head {
+    padding: 0 0 8px;
+    border: 0;
+    background: transparent;
+}
+body #studentModal.sv-review-modal .st-case-head :is(.st-modal-ai-lbl,.st-case-src) { color: var(--rc-muted); }
+body #studentModal.sv-review-modal .st-case-note {
+    padding: 10px 12px;
+    margin: 0 0 12px;
+    border: 1px solid var(--rc-line);
+    border-radius: 8px;
+    background: var(--rc-surface);
+    color: var(--rc-ink);
+}
+body #studentModal.sv-review-modal .st-case-col {
+    background: #fff;
+    border-color: var(--rc-line);
+    box-shadow: none;
+}
+body #studentModal.sv-review-modal .st-case-col h4 { color: var(--rc-ink); }
+body #studentModal.sv-review-modal .sv-evidence-item {
+    background: #f7f9fd;
+    border-color: var(--rc-line);
+}
+body #studentModal.sv-review-modal .sv-evidence-item i { color: #2958a8; background: #e9effa; }
+body #studentModal.sv-review-modal .sv-evidence-item :is(strong,small) { color: var(--rc-muted); }
+body #studentModal.sv-review-modal .sv-status-guidance {
+    background: var(--rc-surface);
+    border-color: var(--rc-line);
+    color: var(--rc-muted);
+}
+
+body #recordSheet .aw-identity,
+body #printModal .aw-identity {
+    margin: 12px 16px 9px;
+    padding: 11px 13px;
+    border: 1px solid var(--rc-line);
+    border-radius: 10px;
+    background: var(--rc-surface);
+}
+body #recordSheet .aw-identity .aw-avatar,
+body #printModal .aw-identity .aw-avatar { background: #e8eef9; color: #244e9f; }
+body #recordSheet .aw-identity :is(p,small),
+body #printModal .aw-identity :is(p,small) { color: var(--rc-muted); }
+body #recordSheet .aw-demo-note { margin: 0 16px 10px; }
+body #recordSheet .aw-grade-body {
+    display: block;
+    min-height: 0;
+    margin: 0;
+    padding: 0 16px 14px;
+    border: 0;
+    background: #fff;
+}
+body #recordSheet .aw-periods {
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    padding: 9px 0;
+    border: 0;
+    border-bottom: 1px solid var(--rc-line);
+    background: #fff;
+    overflow: auto;
+}
+body #recordSheet .aw-periods h3 {
+    margin: 0 7px 0 0;
+    color: var(--rc-muted);
+    white-space: nowrap;
+}
+body #recordSheet .aw-periods button {
+    width: auto;
+    min-width: 118px;
+    flex: 0 0 auto;
+    padding: 6px 10px;
+    margin: 0;
+    border: 1px solid var(--rc-line);
+    border-radius: 8px;
+    background: #fff;
+    color: var(--rc-ink);
+    font-weight: 650;
+    box-shadow: none;
+}
+body #recordSheet .aw-periods button.is-active {
+    border-color: #315fbe;
+    background: #eaf0fc;
+    color: #1b46a0;
+    box-shadow: none;
+}
+body #recordSheet .aw-periods button small { color: var(--rc-muted); }
+body #recordSheet .aw-grades { padding: 13px 0 0; }
+body #recordSheet .aw-totals {
+    gap: 0;
+    padding: 10px 0;
+    border: 1px solid var(--rc-line);
+    border-radius: 8px;
+    background: var(--rc-surface);
+}
+body #recordSheet .aw-totals > div { padding: 3px 11px; min-width: 0; }
+body #recordSheet .aw-totals > div + div { border-color: var(--rc-line); }
+body #recordSheet .aw-totals strong { color: var(--rc-ink); }
+body #recordSheet .aw-table :is(thead,th) { background: #f0f3f9; color: #405778; }
+body #recordSheet .aw-table tbody tr:nth-child(even) td { background: #f8faff; }
+body #recordSheet .aw-table tbody tr:nth-child(odd) td { background: #fff; }
+body #recordSheet .aw-calculation { background: var(--rc-surface); border-color: var(--rc-line); color: var(--rc-ink); }
+@media(max-width:640px) {
+    body #studentModal.sv-review-modal .st-modal-tabs { gap: 0; padding-inline: 8px; }
+    body #studentModal.sv-review-modal .st-modal-tabs button { flex: 1; padding: 8px 4px; }
+    body #recordSheet .aw-periods h3 { font-size: 10px; }
+    body #recordSheet .aw-grade-body { padding-inline: 10px; }
+}
+
+body #recordSheet .aw-record-state { background: var(--rc-surface); border: 1px solid var(--rc-line); color: var(--rc-ink); }

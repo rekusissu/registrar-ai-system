@@ -10,7 +10,7 @@
   return run({report:name,format:name.includes('.')?name.split('.').pop():'file',resource:'client:'+location.pathname+':'+name},()=>nativeAnchorClick.call(anchor)).finally(()=>{pendingBlobs.delete(url);if(deferredRevoke.delete(url))setTimeout(()=>nativeRevoke(url),1000);});
  };
  URL.revokeObjectURL=function(url){if(pendingBlobs.has(url))deferredRevoke.add(url);else nativeRevoke(url);};
- const target=url=>{try{const u=new URL(url,location.href);if(u.origin!==location.origin)return null;const name=u.pathname.split('/').pop();return ['file-download.php','student-template.php','generate-document-pdf.php'].includes(name)||name==='masterlist-folders.php'&&u.searchParams.get('action')==='export'||name==='document-preview.php'&&u.searchParams.has('print')?u:null;}catch{return null;}};
+ const target=url=>{try{const u=new URL(url,location.href);if(u.origin!==location.origin)return null;const name=u.pathname.split('/').pop();return ['file-download.php','student-template.php','generate-document-pdf.php'].includes(name)||name==='masterlist.php'&&u.searchParams.get('task')==='report'||name==='masterlist-folders.php'&&u.searchParams.get('action')==='export'||name==='document-preview.php'&&u.searchParams.has('print')?u:null;}catch{return null;}};
  async function request(action,body){const response=await nativeFetch(api+'?action='+action,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':document.querySelector('meta[name=csrf-token]')?.content||''},body:JSON.stringify(body)});const data=await response.json();if(!response.ok||!data.success)throw Error(data.message||'Export could not be authorized.');return data;}
  function confirm(meta){
   if(asking)return Promise.resolve(null);asking=true;
@@ -32,7 +32,7 @@
   if(asking&&!el.closest('.ex-overlay')){event.preventDefault();event.stopImmediatePropagation();return;}
   if(bypass.has(el)){bypass.delete(el);return;}
   const href=el.tagName==='A'?el.getAttribute('href'):null,server=href&&target(href);
-  if(server){event.preventDefault();event.stopImmediatePropagation();serverUrl(server.href,{report:el.textContent.trim()||'Student document download'}).then(url=>{if(!url)return;const a=document.createElement('a');a.href=url;a.target=el.target||'_self';a.rel='noreferrer';bypass.add(a);document.body.append(a);a.click();a.remove();});return;}
+  if(server){event.preventDefault();event.stopImmediatePropagation();serverUrl(server.href,{report:el.textContent.trim()||'Student document download',format:server.searchParams.get('format')||'file'}).then(url=>{if(!url)return;const a=document.createElement('a');a.href=url;a.target=el.target||'_self';a.rel='noreferrer';bypass.add(a);document.body.append(a);a.click();a.remove();});return;}
   if(executing)return;
   const handler=el.getAttribute('onclick')||'',clientDownload=el.tagName==='A'&&el.hasAttribute('download');
   const gated=clientDownload||/\bexport(?:CSV|Excel|Filtered|Students|SelectedCSV)\s*\(|\b(?:printRows|printSelected|printTable|printCard)\s*\(/i.test(handler)||el.id==='exportTxt';

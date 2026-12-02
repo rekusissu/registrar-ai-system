@@ -3,6 +3,7 @@ require_once __DIR__.'/../shared/security_headers.php';
 require_once __DIR__.'/../shared/registrar_access.php';requireLogin();
 if(!in_array(getCurrentUserRole(),['super_admin','registrar_admin','staff','acad_officer','department_head'],true)){http_response_code(403);exit('Access denied.');}
 $view=$_GET['view']??'dashboard';if(!in_array($view,['dashboard','students','masterlist','standing','analytics'],true))$view='dashboard';
+if ($view === 'masterlist') { header('Location: masterlist.php'); exit; }
 $titles=['dashboard'=>'Academic Dashboard','students'=>'Student Directory','masterlist'=>'Academic Masterlist','standing'=>'Student Standing','analytics'=>'Analytics and Reports'];
 $page_title=$titles[$view];$APP_ROOT='../';$ACTIVE_NAV=['dashboard'=>'dashboard','students'=>'students','masterlist'=>'masterlist','standing'=>'tracker','analytics'=>'dashboard'][$view];$extra_css=['academic-dashboard.css'];
 include __DIR__.'/../includes/header.php';include __DIR__.'/../includes/sidebar.php';

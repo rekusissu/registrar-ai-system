@@ -1,4 +1,5 @@
 <?php
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') define('SESSION_BACKGROUND_POLL', true);
 // ============================================================
 //  API/STUDENT-NOTIFICATIONS.PHP
 //  CRUD for the student notification bell.

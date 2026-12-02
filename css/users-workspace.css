@@ -141,3 +141,5 @@
     .uw-table tbody td:last-child { grid-column: 1 / -1; padding-top: 3px; }
     .uw-actions button { width: 44px; height: 44px; }
 }
+
+@media (min-width: 993px) { .uw-metrics.stu-strip-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

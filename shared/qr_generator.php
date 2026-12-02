@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/app_path.php';
 // ============================================================
 //  SHARED/QR_GENERATOR.PHP
 //  Shared QR code generation for student IDs.
@@ -78,7 +79,7 @@ function generateStudentQrFile(int $studentId): ?string {
             'scale'           => 6,
         ]);
         $qrcode = new \chillerlan\QRCode\QRCode($opts);
-        $verifyUrl = 'https://registrar.bcpsms2.com/verify-student.php?student_id=' . intval($studentId);
+        $verifyUrl = app_public_url('verify-student.php?student_id=' . $studentId);
         $svg = $qrcode->render($verifyUrl);
         if (file_put_contents($path, $svg) === false) {
             error_log('QR generation failed: could not write ' . $path);

@@ -512,47 +512,16 @@ function dt_auth_block(array $request, string $issuedLine, ?string $signatory = 
  * URL on a printed certificate is worthless.
  *
  * APP_PUBLIC_URL is read from the environment (or a gitignored
- * shared/config.local.php) and wins when set. Otherwise we fall back to
- * the request host, which is correct on a single-host deployment.
+ * shared/config.local.php) and wins when set. Otherwise links use the default public registrar domain.
  */
 function dt_public_base_url(): string
 {
-    static $base = null;
-    if ($base !== null) {
-        return $base;
-    }
-
-    $configured = trim((string) (getenv('APP_PUBLIC_URL') ?: ''));
-    if ($configured === '' && is_file(__DIR__ . '/config.local.php')) {
-        // A gitignored local override, matching the existing
-        // shared/config.local.php convention in this project.
-        $local = @include __DIR__ . '/config.local.php';
-        if (is_array($local)) {
-            $configured = trim((string) ($local['APP_PUBLIC_URL'] ?? ''));
-        }
-    }
-    if ($configured === '') {
-        $configured = 'https://registrar.bcpsms2.com';
-    }
-    $base = rtrim($configured, '/');
-    return $base;
+    return app_public_base_url();
 }
 
-/**
- * Join the public base URL with an app-relative path.
- *
- * app_url() returns a ROOT-RELATIVE path (e.g. "/tests/verify.php"), so
- * it must be appended to the base with an explicit separator. Naive
- * concatenation yields "https://hosttests/verify.php".
- */
 function dt_public_url(string $path = ''): string
 {
-    $base = dt_public_base_url();
-    $path = (string) app_url($path);
-    if ($path === '' || $path === '/') {
-        return $base . '/';
-    }
-    return $base . '/' . ltrim($path, '/');
+    return app_public_url($path);
 }
 
 /**

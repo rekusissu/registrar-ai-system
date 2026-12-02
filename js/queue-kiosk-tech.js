@@ -23,7 +23,6 @@
    else if(code==='day_full'){title='All queue numbers have been issued';tone='warn';icon='ticket';notice='Please check the registrar’s next available session.';}
    else if(code==='tap_limit'){title='Your daily queue limit is reached';tone='warn';icon='ticket';notice='Please see the registrar if you still need assistance.';}
    else if(code==='bad_lane'){title='Please choose your service again';icon='circle-question';notice='The selected queue option is unavailable. No number was issued for this request.';action='service';}
-   else if(code==='face_required'){title='Face verification required';tone='warn';icon='id-card';notice='Please see the registrar if you need a manual ID check.';}
    else if(code==='denied'){title='Card not accepted';tone='error';icon='id-card';notice='Please ask the registrar to verify your card.';}
    else if(code==='network'){title='Unable to confirm your request';icon='wifi';detail='The kiosk could not confirm the outcome with the queue service.';notice='Check your number before trying again. Your request may have reached the service.';action='standing';this.connection(false);}
    else{title='Unable to join the queue';tone='error';icon='circle-exclamation';notice='Please ask the registrar for assistance.';}

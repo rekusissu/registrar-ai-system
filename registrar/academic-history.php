@@ -38,6 +38,7 @@ if (!in_array(getCurrentUserRole(), ['super_admin','registrar_admin','staff','ac
 require_once __DIR__ . '/../shared/registrar_access.php';
 require_once __DIR__ . '/../shared/database.php';
 require_once __DIR__ . '/../shared/term_grades.php';
+require_once __DIR__ . '/../shared/schema.php';
 // For the programme catalogue below. Masterlist loads this same file at the
 // same point for the same reason - it is where getOfferedCourses() lives, and
 // the catalogue has to be the SAME catalogue the course filters use, or this
@@ -192,7 +193,7 @@ $roster = $db->fetchAll("
     SELECT s.id, s.student_number, s.first_name, s.last_name,
             s.course AS program, s.year_level, s.section
        FROM students s
-      WHERE s.status != 'archived' AND {$academicScope['sql']}
+      WHERE (s.status != 'archived' OR EXISTS (SELECT 1 FROM academic_history a WHERE a.student_id = s.id)) AND {$academicScope['sql']}
    ORDER BY s.last_name, s.first_name", $academicScope['params']
 );
 
@@ -221,20 +222,26 @@ foreach ($roster as $r) {
 // difference between one round trip and two hundred.
 $termRecords = [];
 $termGrades  = [];
+$termStudentByRecord = [];
+$termGradesByStudent = [];
 if ($sy !== '' && $visible) {
     $in = implode(',', array_map(static fn($r) => (int) $r['id'], $visible));
     foreach ($db->fetchAll("
         SELECT ah.* FROM academic_history ah
          WHERE ah.student_id IN ($in) AND ah.school_year = ? AND ah.semester = ?
+         ORDER BY ah.id ASC
     ", [$sy, $sem]) as $r) {
         $termRecords[(int) $r['student_id']] = $r;
+        $termStudentByRecord[(int) $r['id']] = (int) $r['student_id'];
     }
     if ($termRecords) {
-        $rin = implode(',', array_map(static fn($r) => (int) $r['id'], $termRecords));
+        $rin = implode(',', array_keys($termStudentByRecord));
         foreach ($db->fetchAll("
             SELECT * FROM academic_grades WHERE academic_history_id IN ($rin) ORDER BY id ASC
         ") as $g) {
-            $termGrades[(int) $g['academic_history_id']][] = $g;
+            $recordId = (int) $g['academic_history_id'];
+            $termGrades[$recordId][] = $g;
+            $termGradesByStudent[$termStudentByRecord[$recordId]][] = $g;
         }
     }
 }
@@ -340,162 +347,64 @@ if (defined('AH_SHOT_ROWS')) {
     }
     $visible = array_map(static fn($r) => ['id' => $r['id']], $rows);
 
-    // The acceptance board is built from $visible below, and the sample rows
-    // carry their section in $r['section'] rather than on the roster query.
-    // Without this the screenshot would show an empty board above a full
-    // roster, which is the one combination that cannot happen in production
-    // and would send whoever looked at it chasing a bug that is not there.
-    $sectionsByCode = [];
-    foreach ($rows as $r) {
-        $code = trim((string) ($r['section'] ?? ''));
-        if ($code === '') {
-            continue;
-        }
-        $sectionsByCode[$code][] = [
-            'name'     => $r['name'],
-            'number'   => $r['number'],
-            'gwa'      => $r['stored'],
-            'subjects' => $r['subjects'],
-        ];
-    }
 }
 
 $audit = termAudit($sy, $sem, $rosterForAudit);
 
-// ── Per-section acceptance gates ────────────────────────────────
-//
-// One section is the unit a registrar actually accepts. The gate itself is
-// sectionAcceptance() over that section's slice of the roster ALREADY BUILT
-// for the audit above - the same rows, the same termAudit(), so the Accept
-// button and the "Check this term" dialog cannot give opposite answers
-// about the same student.
-//
-// Acceptance stamps academic_history.accepted_at, which lives on the term
-// row, so "is this section done" is answered by one grouped query rather
-// than by re-deriving anything from the roster.
-if (!isset($sectionsByCode)) {
-    $sectionsByCode = [];
-    foreach ($visible as $v) {
-        $code = trim((string) ($v['section'] ?? ''));
-        if ($code === '') {
-            continue;
+/* Review only published period rosters that have a Scheduling source. */
+$periodPlacements = [];
+$publishedCampuses = [];
+$placementPrograms = registrarHasAllPrograms() ? null : registrarAssignedPrograms();
+if ($sy !== '' && db_table_exists('masterlist_periods') && db_table_exists('masterlist_period_editions')) {
+    $editions = $db->fetchAll(
+        "SELECT p.campus, e.version, e.roster
+           FROM masterlist_periods p
+           JOIN masterlist_period_editions e ON e.period_id = p.id
+          WHERE p.school_year = ? AND p.term = ?
+            AND e.version = (SELECT MAX(latest.version) FROM masterlist_period_editions latest WHERE latest.period_id = p.id)
+            AND e.scheduling_feed_id IS NOT NULL",
+        [$sy, strtolower($sem)]
+    );
+    foreach ($editions as $edition) {
+        $publishedCampuses[$edition['campus']] = (int) $edition['version'];
+        foreach (json_decode($edition['roster'], true) ?: [] as $placement) {
+            if (($placement['enrollment_status'] ?? '') !== 'enrolled' || empty($placement['student_number'])) {
+                continue;
+            }
+            $periodPlacements[strtoupper(trim($placement['student_number']))][] = [
+                'campus' => $edition['campus'],
+                'program' => $placement['program_code'] ?? '',
+                'section' => $placement['section'] ?? '',
+                'level' => $placement['year_level'] ?? '',
+            ];
         }
-        // program + NUL + code. The separator cannot appear in either half, and
-        // the key never reaches the browser except as this folder path, so
-        // there is nothing to escape.
-        $key = trim((string) ($v['program'] ?? '')) . "\0" . $code;
-        if (!isset($sectionsByCode[$key])) {
-            $sectionsByCode[$key] = [];
-        }
-        $sectionsByCode[$key][] = [
-            'section' => $code,
-            'program' => trim((string) ($v['program'] ?? '')),
-            // The roster query selects s.year_level UNALIASED, so the key here is
-            // year_level and not level. Reading 'level' returned null for every
-            // student, which put the whole board under one "Unassigned Year"
-            // folder - the tree rendered, and was silently lying about where
-            // these sections sat.
-            'level'   => trim((string) ($v['year_level'] ?? '')),
-            'name'     => trim($v['first_name'] . ' ' . $v['last_name']),
-            'number'   => (string) $v['student_number'],
-            'gwa'      => $termRecords[(int) $v['id']]['gwa'] ?? null,
-            'subjects' => (function ($sid) use ($termRecords, $termGrades) {
-                $rid = (int) ($termRecords[$sid]['id'] ?? 0);
-                $out = [];
-                foreach ($rid ? ($termGrades[$rid] ?? []) : [] as $g) {
-                    $out[] = [
-                        'units'        => (float) ($g['units'] ?? 0),
-                        'final_rating' => $g['final_rating'],
-                        'grade_status' => (string) ($g['grade_status'] ?? ''),
-                    ];
-                }
-                return $out;
-            })((int) $v['id']),
-        ];
     }
 }
 
-$acceptedSections = [];
-if ($sectionsByCode && $sy !== '') {
-    // Grouped by program as well as section. Grouping by section alone summed
-    // BSIT's and BSCS's acceptances into one number, which is the same merge
-    // one level up, and it would have reported a section fully accepted while
-    // half of it was not.
-    foreach ($db->fetchAll(
-        "SELECT s.course, s.section, COUNT(*) AS stamped
-           FROM academic_history ah
-           JOIN students s ON s.id = ah.student_id
-          WHERE ah.school_year = ? AND ah.semester = ? AND ah.accepted_at IS NOT NULL AND {$academicScope['sql']}
-          GROUP BY s.course, s.section",
-        array_merge([$sy, $sem], $academicScope['params'])
-    ) as $a) {
-        $acceptedSections[trim((string) $a['course']) . "\0" . trim((string) $a['section'])] = (int) $a['stamped'];
+$incomingRows = [];
+foreach ($rows as $student) {
+    $id = (int) $student['id'];
+    $term = $termRecords[$id] ?? null;
+    $grades = $termGradesByStudent[$id] ?? [];
+    $matches = $periodPlacements[strtoupper(trim((string) $student['number']))] ?? [];
+    if (!$term && !$matches) {
+        continue;
     }
-}
-
-// ── The board tree: program → year → section ─────────────────
-//
-// A SECTION CODE IS NOT AN IDENTITY. It is scoped by program + year level +
-// term (DEPARTMENTS.md), so BSCS 11001 and BSIT 11001 are two different
-// sections that happen to share five characters. Keying the board on the bare
-// code merged them: one row, four students, two cohorts, and one Accept click
-// that would have accepted both.
-//
-// So the key is program + code throughout, and the TREE is what makes that
-// visible rather than a hidden detail of a query: a folder per program, a
-// folder per year inside it, and the sections inside that. Two folders can
-// hold the same label at the same depth without colliding, which is exactly
-// the case the nesting was needed for.
-//
-// The gate itself is still per SECTION. Program and year folders are
-// navigation, not decisions - they carry counts and roll up their children's
-// standing, and they have no Accept button, because accepting a program is not
-// a thing this office does.
-$sectionGates = [];
-foreach ($sectionsByCode as $key => $members) {
-    $code    = $members[0]['section'];
-    $gate    = sectionAcceptance($sy, $sem, $members);
-    $stamped = $acceptedSections[$key] ?? 0;
-
-    // The students of this section, as the ledger rows the sheet and the
-    // printer already read. They live INSIDE the section row rather than in
-    // a roster of their own, so there is one table on the page and one place
-    // to look. The row is the section because the section is what gets
-    // accepted; the students are what it is accepted over.
-    //
-    // Matched on program AND code. Matching on the code alone pulled BSCS's
-    // 11001 students into BSIT's 11001 row.
-    $students = [];
-    foreach ($rows as $r) {
-        if (trim((string) ($r['section'] ?? '')) !== $code
-            || trim((string) ($r['program'] ?? '')) !== $members[0]['program']) {
-            continue;
-        }
-        $students[] = $r;
+    $placement = count($matches) === 1 ? $matches[0] : null;
+    if ($placement && $placementPrograms !== null && !in_array($placement['program'], $placementPrograms, true)) {
+        $placement = null;
+        if (!$term) continue;
     }
-    usort($students, static fn($a, $b) => strcasecmp($a['name'], $b['name']));
-
-    $sectionGates[$key] = [
-        'key'         => $key,
-        'code'        => $code,
-        'program'     => $members[0]['program'],
-        'year'        => (int) $members[0]['level'],
-        'label'       => ahProgramShort($members[0]['program']),
-        'roster'      => count($members),
-        'stamped'     => $stamped,
-        'can_accept'  => $gate['can_accept'],
-        'state'       => $stamped === count($members) && $stamped > 0 ? 'accepted' : $gate['state'],
-        'summary'     => $gate['summary'],
-        'blocking'    => $gate['blocking'],
-        'advisory'    => $gate['advisory'],
-        'students'    => $students,
-        // Students with no term row at all. Named, because "4 of 5" does not
-        // tell a registrar who to chase, and a roster student with no record
-        // is the one case the grade checker will never report.
-        'no_term_row' => array_values(array_map(
-            static fn($m) => $m['name'],
-            array_filter($members, static fn($m) => !$m['subjects'])
-        )),
+    $demo = in_array('demo', array_column($grades, 'source_system'), true);
+    $incomingRows[] = [
+        'student' => $student,
+        'placement' => $placement,
+        'match' => count($matches) > 1 ? 'Multiple campus matches'
+            : ($placement && $placement['section'] !== '' ? 'Section matched'
+                : ($placement ? 'Section pending' : 'No published placement')),
+        'subjects' => count($grades),
+        'demo' => $demo,
+        'source' => implode(', ', array_unique(array_filter(array_column($grades, 'source_system')))),
     ];
 }
 
@@ -533,8 +442,8 @@ if ($rows) {
     $in  = implode(',', array_fill(0, count($ids), '?'));
 
     foreach ($db->fetchAll(
-        "SELECT h.student_id, h.school_year, h.semester, h.gwa,
-                h.gwa_computed, h.gwa_reported, h.credits, h.accepted_at, (SELECT MIN(g.source_system) FROM academic_grades g WHERE g.academic_history_id=h.id) AS source_system, (SELECT MAX(g.received_at) FROM academic_grades g WHERE g.academic_history_id=h.id) AS received_at
+        "SELECT h.id AS record_id, h.student_id, h.school_year, h.semester, h.school_name, h.grade_level, h.gwa,
+                h.gwa_computed, h.gwa_reported, h.credits, h.accepted_at, (SELECT CASE WHEN SUM(g.source_system = 'demo') > 0 THEN 'demo' WHEN COUNT(DISTINCT g.source_system) > 1 THEN 'multiple sources' ELSE MIN(g.source_system) END FROM academic_grades g WHERE g.academic_history_id=h.id) AS source_system, (SELECT MAX(g.received_at) FROM academic_grades g WHERE g.academic_history_id=h.id) AS received_at
            FROM academic_history h
           WHERE h.student_id IN ($in)
           ORDER BY COALESCE(h.school_year, ''), COALESCE(h.semester, ''), h.id",
@@ -542,7 +451,10 @@ if ($rows) {
     ) as $t) {
         $sid = (int) $t['student_id'];
         $careerTerms[$sid][] = [
+            'record_id'    => (int) $t['record_id'],
             'school_year'  => $t['school_year'],
+            'school_name'  => $t['school_name'],
+            'grade_level'  => $t['grade_level'],
             'semester'     => $t['semester'],
             'gwa_stored'   => $t['gwa'],
             'gwa_computed' => $t['gwa_computed'],
@@ -554,11 +466,11 @@ if ($rows) {
         ];
     }
 
-    // Keyed "SY|SEM" so the template can pair each heading with its rows.
+    // Keep separate school records for the same school year and semester.
     foreach ($db->fetchAll(
-        "SELECT h.student_id, h.school_year, h.semester,
+        "SELECT h.id AS record_id, h.student_id,
                 g.subject, g.subject_code, g.units, g.final_rating,
-                g.grade, g.grade_status, g.instructor
+                g.grade, g.grade_status, g.instructor, h.grade_level
            FROM academic_grades g
            JOIN academic_history h ON h.id = g.academic_history_id
           WHERE h.student_id IN ($in)
@@ -566,10 +478,8 @@ if ($rows) {
         $ids
     ) as $g) {
         $sid   = (int) $g['student_id'];
-        $syKey = (string) ($g['school_year'] ?? '') . '|'
-               . (string) ($g['semester'] ?? '');
-        $careerSubjects[$sid][$syKey][] = [
-            'grading_scale' => (int)($careerLevels[$sid]??0)>=11?'shs':'college',
+        $careerSubjects[$sid][(int) $g['record_id']][] = [
+            'grading_scale' => (preg_match('/^(?:GRADE\s*)?(11|12)$/i', trim((string) $g['grade_level'])) || (trim((string) $g['grade_level']) === '' && (int) ($careerLevels[$sid] ?? 0) >= 11)) ? 'shs' : 'college',
             'subject'      => (string) $g['subject'],
             'subject_code' => (string) ($g['subject_code'] ?? ''),
             'units'        => $g['units'],
@@ -593,12 +503,11 @@ if ($rows) {
     // screen now cannot tell different stories.
     foreach ($careerTerms as $sid => $terms) {
         foreach ($terms as $i => $t) {
-            $key = (string) ($t['school_year'] ?? '') . '|'
-                 . (string) ($t['semester'] ?? '');
+            $key = $t['record_id'];
             $careerTerms[$sid][$i]['gwa_live'] = termGwa($careerSubjects[$sid][$key] ?? []);
             $careerTerms[$sid][$i]['units_live'] = 0.0;
             foreach ($careerSubjects[$sid][$key] ?? [] as $s) {
-                if (termRatingValid($s['final_rating'])) {
+                if ($s['grading_scale'] === 'college' && termRatingValid($s['final_rating'])) {
                     $careerTerms[$sid][$i]['units_live'] += max(0.0, (float) $s['units']);
                 }
             }
@@ -612,9 +521,7 @@ if ($rows) {
         // added units_live - reading it here silently summed an empty column
         // and printed "total units earned: 0" beside a real GWA.
         $careerGwas[$sid] = careerGwa(array_map(
-            static fn($t) => ['subjects' => $careerSubjects[$sid]
-                [(string) ($t['school_year'] ?? '') . '|'
-                 . (string) ($t['semester'] ?? '')] ?? []],
+            static fn($t) => ['subjects' => $careerSubjects[$sid][$t['record_id']] ?? []],
             $terms
         ));
         $careerUnitsByStudent[$sid] = array_sum(
@@ -687,13 +594,13 @@ $payload = json_encode([
 ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE);
 
 $page_title = 'Academic History';
-$page_description = 'Record term grades, computed GWA, and check a term before closing it';
+$page_description = 'Review academic records, incoming grades, and corrections';
 $body_page = 'academic';
 $APP_ROOT = '../';
 // Scoped stylesheet, loaded by includes/header.php. The page itself
 // carries no inline CSS, which is what keeps it looking like the rest
 // of the portal rather than like a separate application.
-$extra_css = ['academic-history.css', 'academic-workspace.css', 'academic-review.css'];
+$extra_css = ['academic-history.css', 'academic-review.css', 'record-dialogs.css', 'academic-workspace.css'];
 // bcp-letterhead.js supplies BCPPrint.printDocument(), which
 // printGradeTemplate() calls. It must load before the inline script below
 // runs. footer.php cache-busts each by mtime.
@@ -704,35 +611,36 @@ include '../includes/sidebar.php';
 ?>
 
 <main class="dashboard-main">
-<div class="dashboard-container">
+<div class="dashboard-container aw-workspace">
 
 <?php
-// ── Head ──────────────────────────────────────────────────────
-// The house header: kicker, title, one plain sentence, and the actions on
-// the right. The rating scale rides along as a chip rather than a second
-// paragraph, because it is reference information and the description is
-// the page's subject.
-//
-// The header also states ownership. That is the fact a registrar most needs
-// confirmed here: grades are maintained by Faculty, this office reads them
-// and issues the printed record.
+$header_title = $page_title;
+$header_subtitle = 'Academic records';
+$header_description = 'Review student records, received grades, and correction requests.';
+$header_icon = 'fa-graduation-cap';
+include __DIR__ . '/../includes/page-header.php';
 ?>
 <?php include __DIR__ . '/../includes/academic-workspace.php'; ?>
 <?php include __DIR__ . '/../includes/academic-review.php'; ?>
-<?php // The panel and the container close here, before the sheet, which
-// lives outside the page flow so it is not announced until it is opened. ?>
-</section>
+
 </div>
 </main>
 
 <?php // Landscape history dialog; focus is managed by academic-workspace.js. ?>
-<div class="aw-modal" id="recordSheet" hidden>
- <div class="aw-dialog" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-  <div class="aw-dialog-head"><div><h2 id="sheetTitle" tabindex="-1">Student academic history</h2><p>Semester grades and academic record</p></div><button class="aw-close" type="button" data-sheet-close aria-label="Close academic history">×</button></div>
-  <div class="aw-identity" id="awIdentity"></div>
-  <p class="aw-demo-note" id="awDemoNote" hidden>Demo academic record · For workflow preview only. Not valid for official use.</p>
-  <div class="aw-grade-body"><nav class="aw-periods" id="awPeriods" aria-label="Academic periods"></nav><div class="aw-grades" id="awGrades"></div></div>
-  <div class="aw-modal-footer" style="justify-content:flex-end"><div><button class="btn btn-light" id="awAllRecords" type="button">Print options</button><button class="btn btn-primary" id="awPreview" type="button">Preview semester record</button></div></div>
+<div class="aw-modal rc-overlay" id="recordSheet" data-tw-ready="1" hidden>
+ <div class="aw-dialog rc-card rc-history" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <header class="aw-dialog-head rc-head">
+    <div class="rc-brand">
+      <span class="rc-symbol"><i class="fas fa-graduation-cap" aria-hidden="true"></i></span>
+      <div class="rc-title"><span class="rc-kicker">Academic records</span><h2 id="sheetTitle" tabindex="-1">Student academic history</h2></div>
+    </div>
+    <button class="aw-close rc-close" type="button" data-sheet-close aria-label="Close academic history"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+  </header>
+  <div class="aw-grade-body">
+    <aside class="aw-record-rail"><div class="aw-identity" id="awIdentity"></div><nav class="aw-periods" id="awPeriods" aria-label="Academic periods"></nav></aside>
+    <div class="aw-record-main"><p class="aw-demo-note" id="awDemoNote" hidden><i class="fas fa-flask" aria-hidden="true"></i> Demo academic record · Preview only</p><div class="aw-grades" id="awGrades"></div></div>
+  </div>
+  <div class="aw-modal-footer rc-foot"><div><button class="btn btn-light" id="awAllRecords" type="button">Print options</button><button class="btn btn-primary" id="awPreview" type="button">Preview term</button></div></div>
  </div>
 </div>
 
@@ -742,17 +650,17 @@ include '../includes/sidebar.php';
 // and writes nothing. The GWA-at-3.00 finding is a question about the
 // status rules, not a decision about this student.
 ?>
-<div class="modal-overlay ah-dialog" id="auditModal" role="dialog" aria-modal="true" aria-labelledby="auditModalTitle">
-    <div class="modal-content">
-        <div class="ah-dialog-head">
-            <div>
-                <div class="ah-dialog-kicker">Before you close</div>
-                <h3 id="auditModalTitle" tabindex="-1">Check this term</h3>
+<div class="modal-overlay ah-dialog rc-overlay" id="auditModal" data-tw-ready="1" role="dialog" aria-modal="true" aria-labelledby="auditModalTitle">
+    <div class="modal-content rc-card rc-term-check">
+        <header class="ah-dialog-head rc-head">
+            <div class="rc-brand">
+                <span class="rc-symbol"><i class="fas fa-clipboard-check" aria-hidden="true"></i></span>
+                <div class="rc-title"><span class="rc-kicker">Academic records</span><h3 id="auditModalTitle" tabindex="-1">Check this term</h3></div>
             </div>
-            <button class="modal-close" type="button" onclick="closeAudit()" aria-label="Close">
-                <i class="fa-solid fa-xmark"></i>
+            <button class="modal-close rc-close" type="button" onclick="closeAudit()" aria-label="Close term check">
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
             </button>
-        </div>
+        </header>
 
         <div class="ah-dialog-body" id="auditBody"></div>
     </div>
@@ -908,45 +816,6 @@ function openAudit() {
 
 function closeAudit() { closeDialog('auditModal'); }
 
-// ── The acceptance board ───────────────────────────────────────
-//
-// Three actions, one fetch helper. The gate is never consulted in the
-// browser: the row was rendered server-side from the same termAudit() the
-// API uses, and a client-side recheck would only ever agree with a stale
-// page. The API recomputes and refuses with 409 if the section has since
-// stopped being acceptable, and that refusal is rendered as-is.
-// The folder levels are LINKS now, not caret rows: the location is the URL, so
-// Back, a copied link and a bookmark all behave and there is no open-state to
-// persist. What is left to the caret is a SECTION's students - one row, one
-// group - so this is deliberately much smaller than the tree walk it replaced.
-const ahb = {
-    busy: null,
-
-    async call(action, section, program) {
-        if (this.busy) return;
-        this.busy = action + ':' + program + ':' + section;
-        try {
-            const res = await fetch('../api/grade-acceptance.php?action=' + action, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': AH.csrf,
-                },
-                // program is REQUIRED, not a nicety. The section code alone does
-                // not identify a section - BSIT 11001 and BSCS 11001 are two
-                // sections - so an accept without it would stamp both cohorts.
-                body: JSON.stringify({
-                    action: action, sy: AH.sy, sem: AH.sem,
-                    section: section, program: program,
-                }),
-            });
-            return { ok: res.ok, data: await res.json() };
-        } finally {
-            this.busy = null;
-        }
-    },
-};
-
 // ── Wiring ────────────────────────────────────────────────────
 // One delegated listener for the whole page. Rows are created and hidden
 // constantly by the filter, so per-element listeners would have to be
@@ -956,7 +825,7 @@ document.addEventListener('click', e => {
     const view = e.target.closest('.ah-view');
     if (view) {
         lastViewButton = view;
-        openRecord(parseInt(view.dataset.view, 10));
+        openRecord(parseInt(view.dataset.view, 10), view.hasAttribute('data-aw-selected-term'));
         return;
     }
     // The close button. Delegated because the roster behind the sheet stays
@@ -1076,13 +945,11 @@ function printOfficial(studentId, scope) {
     });
 
     const isPartial = scope !== 'all' && !!scope;
-    const selectedKey = String(scope || '').startsWith('selected:') ? String(scope).slice(9) : null;
-    const wanted = selectedKey ? all.filter(t => t.school_year + '|' + t.semester === selectedKey) : (isPartial ? all.filter(t => rank(t.semester) === rank(scope)) : all);
+    const recordKey = String(scope || '').startsWith('record:') ? Number(String(scope).slice(7)) : null;
+    const wanted = recordKey ? all.filter(t => t.record_id === recordKey) : (isPartial ? all.filter(t => rank(t.semester) === rank(scope)) : all);
     if (!wanted.length) { return; }
 
     const na = v => (v === null || v === undefined || v === '') ? 'N/A' : v;
-    const multiSem = rank(wanted[0].semester) !== rank(wanted[wanted.length - 1].semester);
-
     // ── Identity block ──────────────────────────────────────────
     // Date issued belongs on the document rather than only in the footer,
     // because "issued" and "printed" are different claims: a record printed
@@ -1094,7 +961,7 @@ function printOfficial(studentId, scope) {
         + '<tr><td class="gt-k">Name</td><td>' + esc(na(r.name)) + '</td>'
         + '<td class="gt-k">Year / Section</td><td>' + esc(na(r.level))
         + (r.section ? ' · ' + esc(r.section) : '') + '</td></tr>'
-        + '<tr><td class="gt-k">Date Issued</td><td>' + esc(na(AH.printedOn)) + '</td>'
+        + '<tr><td class="gt-k">Preview Date</td><td>' + esc(na(AH.printedOn)) + '</td>'
         + '<td class="gt-k">Terms on file</td><td>'
         + wanted.length + (isPartial ? ' of ' + all.length : '') + '</td></tr>'
         + '</table>';
@@ -1103,8 +970,8 @@ function printOfficial(studentId, scope) {
     const byTerm = r.careerSubjects || {};
 
     wanted.forEach((t, i) => {
-        const key = (t.school_year || '') + '|' + (t.semester || '');
-        const subs = byTerm[key] || [];
+        const subs = byTerm[t.record_id] || [];
+        const shs = subs.some(subject => subject.grading_scale === 'shs');
 
         // Page break when the semester changes, so "All semesters" lays out as
         // one page per semester. Inline rather than a class so editing the
@@ -1116,13 +983,13 @@ function printOfficial(studentId, scope) {
         // anything else: it is the boundary the break attaches to, and a
         // document whose term headings went missing is unreadable.
         body += '<div class="gt-term-head"' + brk + '>'
-            + esc(na(t.semester)) + ' Semester · ' + esc(na(t.school_year)) + '</div>';
+            + esc(na(t.semester)) + ' Semester · ' + esc(na(t.school_year)) + (t.school_name ? ' · ' + esc(t.school_name) : '') + '</div>';
 
         if (!subs.length) {
                 body += '<p class="gt-empty">No grades recorded for this term.</p>';
             } else {
                 body += '<table class="gt-grid">'
-                    + '<thead><tr><th>Subject</th><th>Code</th><th class="gt-u">Units</th>'
+                    + '<thead><tr><th>Subject</th><th>Code</th>' + (shs ? '' : '<th class="gt-u">Units</th>')
                     // Final rating only - no letter column.
                     //
                     // The A / B+ / C / F letters were a SECOND grading scale
@@ -1134,7 +1001,7 @@ function printOfficial(studentId, scope) {
                     // is the one that prints. Result stays, because that is an
                     // outcome rather than a second scale - it is what tells a
                     // failed subject from an unrated one.
-                    + '<th class="gt-n">Final Rating</th><th>Result</th>'
+                    + '<th class="gt-n">' + (shs ? 'Final grade (%)' : 'Final rating') + '</th><th>Result</th>'
                     + '<th>Instructor</th></tr></thead><tbody>';
                 subs.forEach(s => {
                     const rated = s.final_rating !== null && s.final_rating !== undefined
@@ -1142,7 +1009,7 @@ function printOfficial(studentId, scope) {
                     body += '<tr>'
                         + '<td>' + esc(na(s.subject)) + '</td>'
                         + '<td>' + esc(na(s.subject_code)) + '</td>'
-                        + '<td class="gt-u">' + esc(na(s.units)) + '</td>'
+                        + (shs ? '' : '<td class="gt-u">' + esc(na(s.units)) + '</td>')
                         + '<td class="gt-n">'
                         + (rated ? Number(s.final_rating).toFixed(2) : 'Not rated') + '</td>'
                         + '<td>' + esc(na(s.grade_status)) + '</td>'
@@ -1162,7 +1029,7 @@ function printOfficial(studentId, scope) {
                 && Math.abs(computed - reported) > 0.005;
 
             const termUnits = Number(t.units_live || 0);
-            body += '<div class="gt-term-sum">'
+            if (!shs && subs.length) body += '<div class="gt-term-sum">'
                 + '<span>Term GWA</span><b>'
                 + (computed === null ? 'N/A' : computed.toFixed(2)) + '</b>'
                 + '<span>Units</span><b>'
@@ -1177,9 +1044,10 @@ function printOfficial(studentId, scope) {
             if (i < wanted.length - 1) body += '<div class="gt-rule"></div>';
         });
 
-    const printIsPreview = wanted.some(t => t.source_system === 'demo' || !t.accepted_at);
-    if (printIsPreview && !wanted.some(t => t.source_system === 'demo')) body = '<p style="text-align:center;font-weight:bold">UNACCEPTED RECORD — PREVIEW ONLY</p>' + body;
-    if (wanted.some(t => t.source_system === 'demo')) body = '<p style="text-align:center;font-weight:bold">DEMO RECORD — NOT VALID FOR OFFICIAL USE</p>' + body;
+    const demo = wanted.some(t => t.source_system === 'demo');
+    const includesShs = wanted.some(t => (byTerm[t.record_id] || []).some(subject => subject.grading_scale === 'shs'));
+    body = '<p style="text-align:center;font-weight:bold">' +
+        (demo ? 'DEMO RECORD · PREVIEW ONLY' : 'INTERNAL ACADEMIC RECORD PREVIEW') + '</p>' + body;
 
     // Cumulative block, on the whole record ONLY. A single-semester sheet with
     // a career figure on it invites the reader to treat a term number as a
@@ -1188,7 +1056,7 @@ function printOfficial(studentId, scope) {
         body += '<div class="gt-flag">This sheet covers '
             + wanted.length + ' term' + (wanted.length === 1 ? '' : 's')
             + ' only. It is not the student\'s complete academic record.</div>';
-    } else {
+    } else if (!includesShs) {
         // Both figures come from the same weighted pass over every rated
         // subject on file - careerGwa() and the unit total are computed
         // together in PHP - so the number printed can never sit next to a
@@ -1205,11 +1073,7 @@ function printOfficial(studentId, scope) {
             + '</div>';
     }
 
-    body += '<div class="sig"><div class="box"><div class="line">Certified by:<br>Registrar</div></div>'
-        + '<div class="box"><div class="line">Noted by:<br>School Head / President</div></div></div>'
-        + '<div class="foot-note">Grade records are maintained by Faculty Management '
-        + 'and issued here for reference. GWA shown is computed from the recorded '
-        + 'ratings as held on the date issued.<br>Printed ' + esc(AH.printedOn || '') + '.</div>';
+    body += '<div class="foot-note">Printed ' + esc(AH.printedOn || '') + '.</div>';
 
     // The crest must be an ABSOLUTE url. printDocument() writes into an
     // about:blank iframe, so a relative src resolves against nothing and the
@@ -1222,11 +1086,11 @@ function printOfficial(studentId, scope) {
         : '';
 
     BCPPrint.printDocument({
-        title: (printIsPreview ? 'ACADEMIC RECORD PREVIEW — ' : 'OFFICIAL GRADES — ') + (r.name || ''),
+        title: 'ACADEMIC RECORD PREVIEW — ' + (r.name || ''),
         css: BCPPrint.letterheadCss() + GRADE_TEMPLATE_CSS,
         body: BCPPrint.headerHtml({
             logoUrl: logo,
-            title: printIsPreview ? 'ACADEMIC RECORD PREVIEW' : 'OFFICIAL GRADES'
+            title: 'ACADEMIC RECORD PREVIEW'
         }) + body
     });
 }

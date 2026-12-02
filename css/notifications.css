@@ -4,3 +4,6 @@
 /* Center the inbox at every viewport size. */
 .notification-overlay{display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}.notification-panel{position:relative;inset:auto;width:436px;max-width:100%;max-height:calc(100dvh - 32px)}
 @media(max-width:600px){.notification-panel{position:relative;left:auto!important;right:auto;top:auto!important;width:100%;max-height:calc(100dvh - 32px)}}
+
+.notification-target { display: inline-block; margin-top: 6px; color: #2056b9; font-size: 12px; font-weight: 700; text-decoration: underline; }
+.notification-target:focus-visible { outline: 2px solid #185cc5; outline-offset: 2px; }

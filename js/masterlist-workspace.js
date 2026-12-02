@@ -1,38 +1,255 @@
-/* Roster-first Masterlist. Existing APIs retain authority over writes. */
-(()=>{'use strict';const $=id=>document.getElementById(id),data=JSON.parse($('mwData').textContent),students=data.students,selected=new Set();let tab='roster',page=1,section=null;const size=15,esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));document.body.classList.add('mw-page');
-const key=s=>[s.course||s.program,s.year_level||s.year,s.school_year,s.semester,s.section].join('|');const sections=data.sections.map(s=>({...s,key:key(s)}));
-function option(id,values){const node=$(id);[...new Set(values.filter(v=>v!==null&&v!==undefined&&v!==''))].sort((a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true})).forEach(v=>node.add(new Option(v,v)));}
-option('mwProgram',students.map(s=>s.program).concat(data.programs));option('mwSchoolYear',students.map(s=>s.school_year).concat(sections.map(s=>s.school_year)));option('mwPeriod',students.map(s=>s.semester).concat(sections.map(s=>s.semester)));option('mwYear',students.map(s=>s.year).filter(Boolean).concat(sections.map(s=>s.year_level)));option('mwSection',sections.map(s=>s.section));option('mwStatus',students.map(s=>s.status));
-const filters=['mwEducation','mwSchoolYear','mwPeriod','mwProgram','mwYear','mwSection','mwStatus'];
-function matches(s,forSection=false){const year=Number(s.year_level||s.year),program=s.course||s.program||'',q=$('mwSearch').value.toLowerCase().trim();return (!$('mwEducation').value||($('mwEducation').value==='shs'?year>=11:year<11))&&(!$('mwSchoolYear').value||s.school_year===$('mwSchoolYear').value)&&(!$('mwPeriod').value||s.semester===$('mwPeriod').value)&&(!$('mwProgram').value||program===$('mwProgram').value)&&(!$('mwYear').value||year===Number($('mwYear').value))&&(!$('mwSection').value||s.section===$('mwSection').value)&&(!forSection?(!$('mwStatus').value||s.status===$('mwStatus').value):true)&&(!q||[s.name,s.number,s.section,program].join(' ').toLowerCase().includes(q));}
-function roster(){return students.filter(s=>matches(s)&&(tab!=='unassigned'||!s.section)&&(!section||key(s)===section.key));}
-function filteredSections(){return sections.filter(s=>matches(s,true));}
-function avatar(s){return s.photo?'<img class="mw-avatar" src="'+esc(s.photo)+'" alt="">':'<span class="mw-avatar">'+esc(s.name.split(' ').map(p=>p[0]).slice(0,2).join(''))+'</span>';}
-function openSection(s){section=s;tab='roster';page=1;selected.clear();$('mwSearch').value='';render();}
-function overview(){const target=section||filteredSections()[0];const box=$('mwOverview');box.replaceChildren();const title=document.createElement('h2');title.textContent='Section overview';box.append(title);if(!target){box.insertAdjacentHTML('beforeend','<div class="mw-empty"><i class="fas fa-users"></i><h3>No section selected</h3><p>Create a section or adjust the filters to view its roster.</p></div>');return;}
-const count=Number(target.count)||0;box.insertAdjacentHTML('beforeend','<div class="mw-section-label"><strong>'+esc(target.section)+'</strong><span>'+esc(target.course)+' · '+(Number(target.year_level)>=11?'Grade ':'Year ')+esc(target.year_level)+'</span></div><dl><dt>School year / Period</dt><dd>'+esc(target.school_year||'Not recorded')+' · '+esc(target.semester||'Not recorded')+'</dd><dt>Adviser</dt><dd>'+esc(target.adviser_id?data.advisers[target.adviser_id]||'Not recorded':'Not assigned')+'</dd><dt>Assigned / Capacity</dt><dd>'+count+' / '+data.capacity+'</dd></dl><progress max="'+data.capacity+'" value="'+count+'"></progress><p class="mw-capacity">'+Math.max(0,data.capacity-count)+' open places</p>');
-for(const[label,primary,action]of [['View roster',true,()=>openSection(target)],['Manage section',false,()=>openEditSection(target)],['Assign students',false,()=>openSectionWorkspace(target)]]){const b=document.createElement('button');b.type='button';b.className='btn '+(primary?'btn-primary':'btn-secondary');b.textContent=label;b.onclick=action;box.append(b);}if(section){const b=document.createElement('button');b.className='btn btn-secondary';b.textContent='Back to all students';b.onclick=()=>{section=null;render();};box.append(b);}}
-function render(){const list=tab==='sections'?filteredSections():roster();const pages=Math.max(1,Math.ceil(list.length/size));page=Math.min(page,pages);const shown=list.slice((page-1)*size,page*size);$('mwUnassigned').textContent=students.filter(s=>!s.section).length;$('mwCounts').textContent=section?'Section '+section.section+' · '+section.course+' · '+section.school_year+' · '+section.semester:list.length+(tab==='sections'?' sections':' students')+' · '+filteredSections().length+' sections';document.querySelectorAll('[data-mw-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mwTab===tab)));$('mwStatus').disabled=tab==='sections';
-$('mwTableHead').innerHTML=tab==='sections'?'<tr><th>Section</th><th>Program</th><th>Level / Period</th><th>Assigned / Capacity</th><th>Status</th><th>Action</th></tr>':'<tr><th><input type="checkbox" id="mwSelectPage" aria-label="Select this page"></th><th>Student</th><th>Program</th><th>Year / Grade</th><th>Section</th><th>Enrollment status</th><th>Record quality</th><th>Action</th></tr>';
-$('mwRows').innerHTML=shown.map(s=>tab==='sections'?'<tr><td><strong>'+esc(s.section)+'</strong></td><td>'+esc(s.course)+'</td><td>'+esc(s.year_level)+' · '+esc(s.semester)+'<small>'+esc(s.school_year)+'</small></td><td>'+s.count+' / '+data.capacity+'</td><td><span class="mw-badge">'+(s.count>=data.capacity?'Full':'Open')+'</span></td><td><button class="btn btn-secondary" data-section="'+esc(s.key)+'">Manage</button></td></tr>':'<tr class="'+(selected.has(s.id)?'is-selected':'')+'"><td><input type="checkbox" data-student="'+s.id+'" aria-label="Select '+esc(s.name)+'" '+(selected.has(s.id)?'checked':'')+'></td><td><div class="mw-student">'+avatar(s)+'<div><strong>'+esc(s.name)+'</strong><small>'+esc(s.number||'No number')+'</small></div></div></td><td title="'+esc(s.program)+'">'+esc(s.program_label)+'</td><td>'+(s.year>=11?'Grade ':'Year ')+esc(s.year||'—')+'</td><td><span class="mw-badge">'+esc(s.section||'Unassigned')+'</span></td><td><span class="mw-badge '+(s.status==='enrolled'?'is-green':'')+'">'+esc(s.status||'Not recorded')+'</span></td><td><span class="mw-badge">'+esc(typeof s.quality==='object'?s.quality.score:s.quality)+'%</span></td><td><button class="btn btn-secondary" data-view="'+s.id+'">View</button></td></tr>').join('')||'<tr><td colspan="8"><div class="mw-empty"><i class="fas fa-magnifying-glass"></i><h3>No matching '+(tab==='sections'?'sections':'students')+'</h3><p>Adjust the filters or use Reset to show all records.</p></div></td></tr>';
-$('mwRows').querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>viewStudent(Number(b.dataset.view)));$('mwRows').querySelectorAll('[data-section]').forEach(b=>b.onclick=()=>openSection(sections.find(s=>s.key===b.dataset.section)));$('mwRows').querySelectorAll('[data-student]').forEach(c=>c.onchange=()=>{c.checked?selected.add(Number(c.dataset.student)):selected.delete(Number(c.dataset.student));render();});if($('mwSelectPage')){$('mwSelectPage').checked=shown.length>0&&shown.every(s=>selected.has(s.id));$('mwSelectPage').onchange=e=>{shown.forEach(s=>e.target.checked?selected.add(s.id):selected.delete(s.id));render();};}
-$('mwSelection').hidden=!selected.size||tab==='sections';$('mwSelectedCount').textContent=selected.size+' selected';$('mwShowing').textContent=list.length?`${(page-1)*size+1}–${Math.min(page*size,list.length)} of ${list.length}`:'0 records';$('mwPage').textContent=page+' / '+pages;$('mwPrev').disabled=page===1;$('mwNext').disabled=page===pages;overview();}
-filters.forEach(id=>$(id).onchange=()=>{section=null;page=1;selected.clear();render();});$('mwSearch').oninput=()=>{page=1;selected.clear();render();};$('mwReset').onclick=()=>{filters.forEach(id=>$(id).value='');$('mwSearch').value='';section=null;selected.clear();page=1;render();};document.querySelectorAll('[data-mw-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.mwTab;section=null;page=1;selected.clear();render();});$('mwPrev').onclick=()=>{page--;render();};$('mwNext').onclick=()=>{page++;render();};$('mwClearSelection').onclick=()=>{selected.clear();render();};$('mwCreate')?.addEventListener('click',()=>$('openCreateSection').click());
-const dialog=$('mwDialog');function showDialog(title,body){$('mwDialogTitle').textContent=title;$('mwDialogBody').innerHTML=body;dialog.showModal();}dialog.addEventListener('click',e=>{if(e.target===dialog)dialog.close();});
-$('mwAssignSelected').onclick=()=>{const chosen=students.filter(s=>selected.has(s.id));const eligible=sections.filter(s=>chosen.every(x=>x.program===s.course&&x.year===Number(s.year_level)&&(!s.major||x.major===s.major)));showDialog('Assign selected students','<p>'+chosen.length+' students selected. Choose a matching program and year.</p><label>Destination section<select id="mwDestination"><option value="">Select section</option>'+eligible.map((s,i)=>'<option value="'+i+'">'+esc(s.section+' · '+s.school_year+' · '+s.semester)+'</option>').join('')+'</select></label><p id="mwAssignError" role="alert"></p><footer><button class="btn btn-primary" id="mwReviewAssignment">Review assignment</button></footer>');$('mwReviewAssignment').onclick=()=>{const i=$('mwDestination').value;if(i===''){$('mwAssignError').textContent='Select a destination section. Mixed programs or levels must be assigned separately.';return;}if(chosen.some(s=>!ASSIGNABLE_STUDENTS.some(a=>Number(a.id)===s.id))){$('mwAssignError').textContent='Only eligible enrolled students with a year level can be assigned.';return;}dialog.close();openSectionWorkspace(eligible[Number(i)]);chosen.forEach(s=>wsSelection.add(String(s.id)));$('wsIncludeOthers').checked=true;renderAssignList();};};
-async function authorized(report,format,fn){if(!window.ExportSecurity){showToast('Export verification is unavailable. Reload and try again.','error');return;}await ExportSecurity.run({report,format,resource:'masterlist-roster'},fn);}
-function csv(list){const columns=['Student number','Name','Program','Year / Grade','Section','School year','Period','Status'];const cell=v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"';return [columns,...list.map(s=>[s.number,s.name,s.program,s.year,s.section,s.school_year,s.semester,s.status])].map(r=>r.map(cell).join(',')).join('\r\n');}
-function download(list,format='csv'){const excel='<html><head><meta charset="utf-8"></head><body><table><tr><th>Student number</th><th>Name</th><th>Program</th><th>Level</th><th>Section</th><th>School year</th><th>Period</th><th>Status</th></tr>'+list.map(s=>'<tr>'+[s.number,s.name,s.program,s.year,s.section,s.school_year,s.semester,s.status].map(v=>'<td>'+esc(String(v??'').replace(/^[=+@-]/,"'$&"))+'</td>').join('')+'</tr>').join('')+'</table></body></html>';const url=URL.createObjectURL(new Blob([format==='xls'?excel:'\ufeff'+csv(list)],{type:format==='xls'?'application/vnd.ms-excel':'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='masterlist-roster.'+format;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
-$('mwExport').onclick=()=>{const list=roster();showDialog('Export masterlist','<p>Export the current filtered student roster.</p><div class="mw-export-summary"><strong>'+list.length+' students</strong><span>CSV · Student number, name, program, level, section, school year, period and status.</span></div><label>File format<select id="mwExportFormat"><option value="csv">CSV</option><option value="xls">Excel-compatible (.xls)</option></select></label><p>Your account password is required. The export is recorded in your history.</p><footer><button class="btn btn-primary" id="mwConfirmExport" '+(!list.length?'disabled':'')+'>Continue to verification</button></footer>');$('mwConfirmExport').onclick=()=>{const format=$('mwExportFormat').value;dialog.close();authorized('Student masterlist',format,()=>download(list,format));};};$('mwExportSelected').onclick=()=>authorized('Selected masterlist students','csv',()=>download(students.filter(s=>selected.has(s.id))));
-$('mwPrint').onclick=()=>{const list=roster();if(!list.length){showToast('No students match this roster.','warning');return;}authorized('Student masterlist','print-pdf',()=>{const w=window.open('','_blank');if(!w){showToast('Allow popups to open the print preview.','warning');return;}w.document.write('<!doctype html><html><head><title>Student masterlist</title><style>@page{size:A4 landscape;margin:14mm}body{font:12px Arial;color:#132e50}h1{font-size:21px}table{width:100%;border-collapse:collapse}th,td{padding:8px;border:1px solid #c6d5e5;text-align:left}th{background:#e8f1fc}footer{margin-top:28px;font-size:11px}</style></head><body><h1>Bestlink College of the Philippines</h1><p>Office of the Registrar · Student masterlist</p><p>'+esc(section?section.section+' · '+section.course:'Filtered student roster')+' · '+list.length+' students</p><table><thead><tr><th>#</th><th>Student number</th><th>Name</th><th>Program</th><th>Year / Grade</th><th>Section</th><th>School year / Period</th><th>Status</th></tr></thead><tbody>'+list.map((s,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(s.number)+'</td><td>'+esc(s.name)+'</td><td>'+esc(s.program_label)+'</td><td>'+s.year+'</td><td>'+esc(s.section||'Unassigned')+'</td><td>'+esc(s.school_year+' / '+s.semester)+'</td><td>'+esc(s.status)+'</td></tr>').join('')+'</tbody></table><footer>Prepared by: ____________________ &nbsp;&nbsp; Reviewed by: ____________________</footer></body></html>');w.document.close();w.focus();w.print();});};
-// Keep the established profile loaders, with a persistent storage-photo identity panel.
-const profileShell=$('viewModal').querySelector('.modal-content'),profileBody=profileShell.querySelector('.modal-body'),profileTabs=profileShell.querySelector('.vtab').parentElement;
-const profileLayout=document.createElement('div');profileLayout.className='mw-profile-layout';const identity=document.createElement('aside');identity.className='mw-profile-identity';const profileRight=document.createElement('div');profileRight.className='mw-profile-content';profileBody.before(profileLayout);profileLayout.append(identity,profileRight);profileRight.append(profileTabs,profileBody);
-const originalView=window.viewStudent;window.viewStudent=function(id){const student=students.find(s=>s.id===Number(id));if(student){identity.innerHTML=(student.photo?'<img src="'+esc(student.photo)+'" alt="Student photo">':avatar(student))+'<h3>'+esc(student.name)+'</h3><p>'+esc(student.number)+'</p><span class="mw-badge">'+esc(student.status)+'</span><hr><p>'+esc(student.program_label)+'</p><p>'+(student.year>=11?'Grade ':'Year ')+student.year+'</p><p>Section '+esc(student.section||'not assigned')+'</p><small>Photo: Digital File Storage</small>';identity.querySelector('img')?.addEventListener('error',e=>{e.target.hidden=true;});}originalView(id);};
-const profileFooter=profileShell.querySelector('.modal-footer');profileFooter.innerHTML='<span class="mw-profile-source">Read-only view · Records follow their source modules</span><a class="btn btn-primary" href="academic-history.php">Open academic history →</a>';
-document.querySelectorAll('.mw-avatar').forEach(img=>{if(img.tagName==='IMG')img.addEventListener('error',()=>{img.alt='Photo unavailable';img.style.visibility='hidden';});});
-window.goToSection=()=>{location.href='masterlist.php';};
-// Match legacy links with an already-authorized section context, without folder navigation.
-if(typeof FOLDER_SECTION!=='undefined'&&FOLDER_SECTION)section=sections.find(s=>key(s)===key(FOLDER_SECTION))||null;
-render();
+(() => {
+    const get = id => document.getElementById(id);
+    const root = get('termMasterlist');
+    if (!root) return;
+    const api = '../api/masterlist.php';
+    const admin = root.dataset.manage === '1';
+    const token = document.querySelector('meta[name="csrf-token"]')?.content;
+    const pageSize = 25;
+    const campuses = {'quezon-city': 'Quezon City', bulacan: 'Bulacan'};
+    const terms = {'1st': 'First semester', '2nd': 'Second semester', summer: 'Summer'};
+    const filters = ['tmProgram', 'tmLevel', 'tmSection'];
+    const state = {period: null, data: null, view: 'enrolled', page: 0, request: 0};
+
+    async function request(task, data, write = false) {
+        const params = new URLSearchParams({task, ...(!write && data)});
+        const options = write ? {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-Token': token},
+            body: JSON.stringify(data)} : {};
+        const response = await fetch(api + '?' + params, options);
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.message || 'The roster request could not be completed.');
+        return result;
+    }
+
+    function feedback(message) {
+        const node = get('tmFeedback');
+        node.textContent = message;
+        node.hidden = !message;
+    }
+
+    function periodName(period) {
+        return [campuses[period.campus], period.school_year, terms[period.term]].join(' · ');
+    }
+
+    function selectOptions(id, values, firstLabel, labelFor = value => value) {
+        const select = get(id);
+        const previous = select.value;
+        select.replaceChildren(new Option(firstLabel, ''), ...values.map(value => new Option(labelFor(value), value)));
+        select.value = values.map(String).includes(previous) ? previous : '';
+    }
+
+    function tableCell(row, text) {
+        const cell = row.insertCell();
+        cell.textContent = text;
+        return cell;
+    }
+
+    function studentCell(row, student) {
+        const cell = row.insertCell();
+        if (student.student_name) {
+            const name = document.createElement('strong');
+            const number = document.createElement('small');
+            name.textContent = student.student_name;
+            number.textContent = student.student_number;
+            cell.append(name, number);
+        } else {
+            cell.textContent = student.student_number;
+        }
+    }
+
+    function renderRoster() {
+        const data = state.data;
+        if (!data) return;
+        const q = get('tmSearch').value.trim().toLocaleLowerCase();
+        const [program, level, section] = filters.map(id => get(id).value);
+        const enrolled = data.rows.filter(row => row.enrollment_status === 'enrolled');
+        const awaiting = enrolled.filter(row => !row.section);
+        const movements = data.rows.filter(row => row.enrollment_status !== 'enrolled');
+        const views = {enrolled, awaiting, movements, issues: data.issues};
+        get('tmEnrolledCount').textContent = enrolled.length;
+        get('tmAwaitingCount').textContent = awaiting.length;
+        get('tmMovementCount').textContent = movements.length;
+        get('tmIssueCount').textContent = data.issues.length;
+        const isIssue = state.view === 'issues';
+        const visible = views[state.view].filter(row =>
+            (!program || row.program_code === program) && (!level || row.year_level === level)
+            && (!section || row.section === section)
+            && (!q || [row.student_name, row.student_number].some(value => value?.toLocaleLowerCase().includes(q))));
+        const headers = isIssue ? ['Student','Program / strand','Department','Discrepancy','Effect']
+            : ['Student','Program / strand','Level','Section','Enrollment'];
+        get('tmTableHead').rows[0].replaceChildren(...headers.map(label => {
+            const cell = document.createElement('th');
+            cell.scope = 'col';
+            cell.textContent = label;
+            return cell;
+        }));
+        const body = get('tmRows');
+        body.replaceChildren();
+        const first = state.page * pageSize;
+        if (!visible.length) {
+            const cell = tableCell(body.insertRow(), data.feeds.enrollment
+                ? (isIssue ? 'No discrepancies match this view.' : 'No students match this view.')
+                : 'Waiting for the confirmed enrollment roster from Enrollment.');
+            cell.colSpan = 5;
+            cell.className = 'tm-empty';
+        }
+        for (const entry of visible.slice(first, first + pageSize)) {
+            const row = body.insertRow();
+            studentCell(row, entry);
+            tableCell(row, entry.program_code);
+            if (isIssue) {
+                tableCell(row, entry.owner);
+                tableCell(row, entry.message);
+                tableCell(row, entry.blocking ? 'Review required' : 'Can publish');
+            } else {
+                tableCell(row, Number(entry.year_level) >= 11 ? 'Grade ' + entry.year_level : 'Year ' + entry.year_level);
+                const cell = tableCell(row, entry.section || (entry.enrollment_status === 'enrolled' ? 'Awaiting section' : '—'));
+                if (entry.section) cell.className = 'tm-mono';
+                tableCell(row, {enrolled: 'Enrolled', withdrawn: 'Withdrawn', transferred: 'Transferred'}[entry.enrollment_status]);
+            }
+        }
+        get('tmRowCount').textContent = visible.length ? (first + 1) + '–' + Math.min(first + pageSize, visible.length) + ' of ' + visible.length : '0 records';
+        get('tmPrev').disabled = state.page === 0;
+        get('tmNext').disabled = first + pageSize >= visible.length;
+        get('tmExports').hidden = !data.version || !visible.length || state.view === 'issues' || state.view === 'movements';
+        if (!get('tmExports').hidden) {
+            const report = {task: 'report', ...state.period, version: data.version, program, level, section, q,
+                awaiting: state.view === 'awaiting' ? '1' : '0'};
+            get('tmCsv').href = api + '?' + new URLSearchParams({...report, format: 'csv'});
+            get('tmPrint').href = api + '?' + new URLSearchParams({...report, format: 'print'});
+        }
+        if (admin) get('tmPublishOpen').disabled = !!data.version || !data.feeds.enrollment
+            || !enrolled.length || data.issues.some(issue => issue.blocking);
+    }
+
+    function setView(view) {
+        state.view = view;
+        state.page = 0;
+        document.querySelectorAll('[data-tm-view]').forEach(button =>
+            button.setAttribute('aria-pressed', String(button.dataset.tmView === view)));
+        renderRoster();
+    }
+
+    function resetRoster() {
+        state.data = null;
+        get('tmExports').hidden = true;
+        ['tmEnrolledCount','tmAwaitingCount','tmMovementCount','tmIssueCount'].forEach(id => { get(id).textContent = '0'; });
+        ['tmEnrollment','tmScheduling'].forEach(id => { get(id).textContent = 'Loading department feed…'; });
+        get('tmPublication').textContent = '';
+        get('tmRosterTitle').textContent = 'Working roster';
+        get('tmRosterMeta').textContent = '';
+        get('tmRowCount').textContent = '';
+        get('tmPrev').disabled = get('tmNext').disabled = true;
+        const body = get('tmRows');
+        body.replaceChildren();
+        const cell = tableCell(body.insertRow(), 'Loading roster…');
+        cell.colSpan = 5;
+        cell.className = 'tm-empty';
+        get('tmRefresh').disabled = true;
+        if (admin) get('tmPublishOpen').disabled = true;
+    }
+
+    async function load(period, version = '', invalidateFilters = false) {
+        const sequence = ++state.request;
+        resetRoster();
+        feedback('');
+        try {
+            const data = await request('roster', {...period, version});
+            if (sequence !== state.request) return;
+            state.period = period;
+            state.data = data;
+            state.page = 0;
+            if (invalidateFilters) ['tmSearch', ...filters].forEach(id => { get(id).value = ''; });
+            const allRows = [...data.rows, ...data.issues];
+            const unique = (key, rows = allRows) => [...new Set(rows.map(row => row[key]).filter(Boolean))].sort((a,b) => a.localeCompare(b, undefined, {numeric: true}));
+            selectOptions('tmProgram', unique('program_code'), 'All programs');
+            selectOptions('tmLevel', unique('year_level'), 'All levels', value => (Number(value) >= 11 ? 'Grade ' : 'Year ') + value);
+            selectOptions('tmSection', unique('section', data.rows), 'All sections');
+            selectOptions('tmVersion', data.versions.map(row => row.version), 'Current working roster', value => 'Published v' + value);
+            get('tmVersion').value = data.version || '';
+            get('tmPublication').textContent = data.versions.length
+                ? 'Latest v' + data.versions[0].version + ' · ' + data.versions[0].published_at
+                : 'Nothing published for this period';
+            for (const [source, id] of [['enrollment','tmEnrollment'], ['scheduling','tmScheduling']]) {
+                const feed = data.feeds[source];
+                get(id).textContent = feed
+                    ? 'Last received ' + feed.imported_at + ' · Revision ' + feed.revision
+                        + (feed.row_count === undefined ? '' : ' · ' + feed.row_count + ' records')
+                    : data.connections[source] ? 'Waiting for the first sync' : 'Connection not configured';
+            }
+            get('tmRosterTitle').textContent = data.version ? 'Published masterlist v' + data.version : 'Working roster';
+            get('tmRosterMeta').textContent = periodName(period);
+            get('tmRefresh').disabled = false;
+            setView('enrolled');
+            history.replaceState(null, '', '?' + new URLSearchParams({...period, ...(version ? {version} : {})}));
+        } catch (error) {
+            if (sequence === state.request) {
+                feedback(error.message);
+                get('tmRows').rows[0].cells[0].textContent = 'Roster unavailable.';
+                get('tmEnrollment').textContent = get('tmScheduling').textContent = 'Feed status unavailable';
+                get('tmRefresh').disabled = false;
+            }
+        }
+    }
+
+    const selectedPeriod = () => ({campus: get('tmCampus').value, school_year: get('tmYear').value.trim(), term: get('tmTerm').value});
+    get('tmPeriod').addEventListener('submit', event => {
+        event.preventDefault();
+        load(selectedPeriod(), '', true);
+    });
+    get('tmRefresh').addEventListener('click', () => load(state.period || selectedPeriod(), get('tmVersion').value));
+    get('tmVersion').addEventListener('change', () => {
+        if (state.period) load(state.period, get('tmVersion').value);
+    });
+    root.querySelectorAll('[data-tm-view]').forEach(button => button.addEventListener('click', () => setView(button.dataset.tmView)));
+    ['tmSearch', ...filters].forEach(id => get(id).addEventListener(id === 'tmSearch' ? 'input' : 'change', () => {
+        state.page = 0;
+        renderRoster();
+    }));
+    get('tmPrev').addEventListener('click', () => { state.page--; renderRoster(); });
+    get('tmNext').addEventListener('click', () => { state.page++; renderRoster(); });
+
+    if (admin) {
+        const publishDialog = get('tmPublish');
+        publishDialog.querySelector('[data-tm-close]').addEventListener('click', () => publishDialog.close());
+        get('tmPublishOpen').addEventListener('click', () => {
+            get('tmPublishPeriod').textContent = periodName(state.period);
+            get('tmPublishError').textContent = '';
+            const enrolled = state.data.rows.filter(row => row.enrollment_status === 'enrolled');
+            const awaiting = enrolled.filter(row => !row.section).length;
+            get('tmPublishSummary').textContent = enrolled.length + ' enrolled students · ' + awaiting + ' awaiting final section';
+            publishDialog.showModal();
+        });
+        get('tmPublishButton').addEventListener('click', async event => {
+            event.currentTarget.disabled = true;
+            const button = event.currentTarget;
+            const period = state.period;
+            const feeds = state.data.feeds;
+            try {
+                const result = await request('publish', {...period, feed_ids: [Number(feeds.enrollment?.id || 0),
+                    Number(feeds.scheduling?.id || 0)]}, true);
+                publishDialog.close();
+                await load(period, result.version);
+                feedback(result.message);
+            } catch (error) {
+                get('tmPublishError').textContent = error.message;
+            } finally {
+                button.disabled = false;
+            }
+        });
+    }
+
+    const query = new URLSearchParams(location.search);
+    const now = new Date();
+    const startYear = now.getMonth() >= 5 ? now.getFullYear() : now.getFullYear() - 1;
+    const fallback = {campus: 'quezon-city', school_year: startYear + '-' + (startYear + 1), term: '1st'};
+    request('periods').then(({periods}) => {
+        get('tmYears').replaceChildren(...[...new Set(periods.map(row => row.school_year))].map(year => new Option(year)));
+        return periods[0] || fallback;
+    }).catch(() => fallback).then(period => {
+        get('tmCampus').value = campuses[query.get('campus')] ? query.get('campus') : period.campus;
+        get('tmYear').value = query.get('school_year') || period.school_year;
+        get('tmTerm').value = terms[query.get('term')] ? query.get('term') : period.term;
+        if (!state.request) load(selectedPeriod(), query.get('version') || '');
+    });
 })();

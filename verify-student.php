@@ -27,56 +27,166 @@ if ($studentId > 0) {
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Student Verification - Bestlink College of the Philippines</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Student ID Verification | Bestlink College of the Philippines</title>
 <link rel="icon" type="image/x-icon" href="assets/images/favicon.ico" />
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
 <style>
-:root{--blue:#2563eb;--ink:#0f172a;--mut:#64748b}
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:"Inter","Segoe UI",-apple-system,sans-serif;background:linear-gradient(160deg,#f1f5f9,#e2e8f0);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px 16px;color:var(--ink)}
-.wrap{width:100%;max-width:480px;text-align:center}
-.brand{margin-bottom:18px}
-.brand img{width:72px;height:72px;margin:0 auto 12px;display:block;border-radius:14px;box-shadow:0 6px 16px rgba(15,23,42,.10)}
-.brand h1{font-size:16px;font-weight:800}.brand p{font-size:12px;color:var(--mut);margin-top:2px}
-.card{background:#fff;border-radius:18px;box-shadow:0 18px 46px rgba(15,23,42,.12);border:1px solid #e2e8f0;overflow:hidden}
-.ch{padding:20px 22px;color:#fff;display:flex;align-items:center;gap:12px;justify-content:center}
-.ch.v{background:linear-gradient(135deg,#15803d,#22c55e)}
-.ch.nf{background:linear-gradient(135deg,#991b1b,#dc2626)}
-.ch.nu{background:linear-gradient(135deg,#1e3a8a,#2563eb)}
-.ch .ic{width:44px;height:44px;border-radius:12px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-size:22px}
-.ch h2{font-size:16px;font-weight:800}
-.cb{padding:28px 22px}
-.vm{font-size:15px;font-weight:700;color:#15803d;line-height:1.5;padding:16px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px}
-.nm{font-size:14px;font-weight:600;color:#b91c1c;line-height:1.5;padding:16px;background:#fef2f2;border:1px solid #fecaca;border-radius:12px}
-.ft{text-align:center;margin-top:16px;font-size:11px;color:#94a3b8}
+:root {
+    color-scheme: light;
+    --navy: #0b2246;
+    --ink: #122748;
+    --muted: #495e7b;
+    --line: #d5e1ef;
+    --paper: #fff;
+}
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    padding: 24px 16px 32px;
+    color: var(--ink);
+    background: radial-gradient(ellipse at top, #deedff, #f3f7fc 460px);
+    font: 1rem/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
+}
+main { width: min(100%, 33rem); margin: 0 auto; }
+.verification {
+    overflow: hidden;
+    background: var(--paper);
+    border: 1px solid #c4d6ee;
+    border-radius: 22px;
+    box-shadow: 0 18px 45px rgba(15, 49, 95, .11);
+}
+.masthead {
+    padding: 24px clamp(19px, 6vw, 34px) 25px;
+    color: white;
+    background:
+        linear-gradient(rgba(160, 205, 255, .10) 1px, transparent 1px) 0 0 / 24px 24px,
+        linear-gradient(90deg, rgba(160, 205, 255, .10) 1px, transparent 1px) 0 0 / 24px 24px,
+        linear-gradient(125deg, var(--navy), #164d94);
+    border-bottom: 3px solid #70aefe;
+}
+.brand { display: flex; align-items: center; gap: 13px; }
+.brand img {
+    width: 53px;
+    height: 53px;
+    flex: 0 0 53px;
+    object-fit: contain;
+    padding: 4px;
+    background: #f1f6ff;
+    border-radius: 12px;
+}
+.school {
+    margin: 0;
+    font-size: .96rem;
+    line-height: 1.3;
+    font-weight: 700;
+}
+.office { margin: 3px 0 0; color: #d1e3fb; font-size: .875rem; }
+h1 {
+    margin: 24px 0 0;
+    font-size: clamp(1.42rem, 5.1vw, 1.85rem);
+    line-height: 1.2;
+    letter-spacing: -.025em;
+}
+.result {
+    --tone: #174b98;
+    --tint: #ecf4ff;
+    --edge: #b8cfee;
+    padding: 26px clamp(19px, 6vw, 34px) 28px;
+}
+.result--verified { --tone: #086344; --tint: #eaf8f0; --edge: #b8dfcb; }
+.result--unverified { --tone: #8d3029; --tint: #fff2ef; --edge: #efc4bd; }
+.result-heading { display: flex; align-items: center; gap: 15px; }
+.status-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 54px;
+    width: 54px;
+    height: 54px;
+    border: 1px solid var(--edge);
+    border-radius: 15px;
+    background: var(--tint);
+    color: var(--tone);
+    font: 700 1.65rem/1 system-ui, sans-serif;
+}
+.status-icon--check::before {
+    content: "";
+    width: 18px;
+    height: 10px;
+    border: solid currentColor;
+    border-width: 0 0 3px 3px;
+    transform: translateY(-2px) rotate(-45deg);
+}
+h2 {
+    margin: 0;
+    color: var(--tone);
+    font-size: clamp(1.28rem, 5.2vw, 1.62rem);
+    line-height: 1.22;
+    letter-spacing: -.02em;
+}
+.description { margin: 16px 0 0; color: var(--muted); }
+.guidance {
+    margin: 20px 0 0;
+    padding: 14px 15px;
+    background: #f2f6fc;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    font-size: .9rem;
+}
+footer {
+    padding: 15px 18px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    background: #f8faff;
+    font-size: .83rem;
+    text-align: center;
+}
+@media (min-width: 700px) {
+    body { padding-top: clamp(48px, 10vh, 108px); }
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-    <div class="brand">
-        <img src="assets/images/BCP_LOGO.png" alt="BCP Logo" />
-        <h1>Bestlink College of the Philippines</h1>
-        <p>Student Verification Portal</p>
-    </div>
-    <div class="card">
+<main>
+    <article class="verification" aria-labelledby="page-title">
+        <header class="masthead">
+            <div class="brand">
+                <img src="assets/images/BCP_LOGO.png" alt="" width="53" height="53" />
+                <div>
+                    <p class="school">Bestlink College of the Philippines</p>
+                    <p class="office">Office of the Registrar</p>
+                </div>
+            </div>
+            <h1 id="page-title">Student ID Verification</h1>
+        </header>
         <?php if ($verified): ?>
-            <div class="ch v"><div class="ic"><i class="fa-solid fa-circle-check"></i></div><h2>Verified Student</h2></div>
-            <div class="cb"><div class="vm"><i class="fa-solid fa-shield-halved" style="margin-right:6px;"></i>This individual is a verified student of Bestlink College of the Philippines.</div></div>
+            <section class="result result--verified" aria-labelledby="result-title">
+                <div class="result-heading">
+                    <span class="status-icon status-icon--check" aria-hidden="true"></span>
+                    <h2 id="result-title">Verified student</h2>
+                </div>
+                <p class="description">The Registrar found a valid student record for this QR code.</p>
+                <p class="guidance">To confirm the cardholder’s identity, compare them with the photo on their student ID.</p>
+            </section>
         <?php elseif ($notFound): ?>
-            <div class="ch nf"><div class="ic"><i class="fa-solid fa-circle-xmark"></i></div><h2>Not Verified</h2></div>
-            <div class="cb">
-                <div class="nm"><i class="fa-solid fa-triangle-exclamation" style="margin-right:6px;"></i>No verified student record found.</div>
-            </div>
+            <section class="result result--unverified" aria-labelledby="result-title">
+                <div class="result-heading">
+                    <span class="status-icon" aria-hidden="true">&times;</span>
+                    <h2 id="result-title">Student could not be verified</h2>
+                </div>
+                <p class="description">This QR code did not return a valid student record.</p>
+                <p class="guidance">Scan the QR code again or contact the Office of the Registrar for help.</p>
+            </section>
         <?php else: ?>
-            <div class="ch nu"><div class="ic"><i class="fa-solid fa-qrcode"></i></div><h2>Student Verification</h2></div>
-            <div class="cb">
-                <p style="font-size:13px;color:var(--mut);">Scan the QR code on a student ID to verify.</p>
-            </div>
+            <section class="result" aria-labelledby="result-title">
+                <div class="result-heading">
+                    <span class="status-icon" aria-hidden="true">&#x2316;</span>
+                    <h2 id="result-title">Scan a student ID</h2>
+                </div>
+                <p class="description">Open your phone’s camera and point it at the QR code on the student ID. Tap the link that appears to check the student record.</p>
+            </section>
         <?php endif; ?>
-    </div>
-    <div class="ft">Bestlink College of the Philippines &mdash; Office of the Registrar &middot; <?= date("Y") ?></div>
-</div>
+        <footer>For student privacy, this page only displays the verification result.</footer>
+    </article>
+</main>
 </body>
 </html>

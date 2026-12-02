@@ -27,7 +27,7 @@ require_once __DIR__ . '/../shared/config.php';
 require_once __DIR__ . '/../shared/database.php';
 require_once __DIR__ . '/../shared/rfid_helpers.php';
 require_once __DIR__ . '/../shared/queue_helpers.php';
-require_once __DIR__ . '/../shared/registrar_vision.php';
+require_once __DIR__ . '/../shared/kiosk_pin.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -36,6 +36,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 
 $db   = Database::getInstance();
 $action = $_GET['action'] ?? $_POST['action'] ?? '';
+
+function queueKioskReply(array $data, int $status = 200): never {
+    http_response_code($status);
+    echo json_encode($data);
+    exit;
+}
+
+if (in_array($action, ['kiosk_assist_start', 'kiosk_assist_cancel'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') queueKioskReply(['ok' => false], 405);
+    require_once __DIR__ . '/../shared/csrf_guard.php';
+    requireCsrf();
+    $input = json_decode(file_get_contents('php://input', false, null, 0, 8192), true) ?: [];
+    if (empty($_SESSION['queue_kiosk'])) {
+        queueKioskReply(['ok' => false, 'message' => 'Kiosk Assist is unavailable.'], 403);
+    }
+    if ($action === 'kiosk_assist_cancel') {
+        if (isset($_SESSION['kiosk_assist']['request']) && $_SESSION['kiosk_assist']['request'] === ($input['request'] ?? null)) {
+            unset($_SESSION['kiosk_assist']);
+        }
+        queueKioskReply(['ok' => true]);
+    }
+
+    unset($_SESSION['kiosk_assist']);
+    $uid = $input['uid'] ?? '';
+    $service = $input['txn_type'] ?? '';
+    $lane = $input['priority_group'] ?? '';
+    if (!is_string($uid) || $uid === '' || strlen($uid) > 50
+        || !in_array($service, ['service', 'claim'], true)
+        || !in_array($lane, ['student', 'priority'], true)) {
+        queueKioskReply(['ok' => false, 'message' => 'Start a new queue request.'], 422);
+    }
+    $now = time();
+    $starts = array_values(array_filter($_SESSION['kiosk_assist_starts'] ?? [], static fn($at) => $at > $now - 60));
+    if (count($starts) >= 8) queueKioskReply(['ok' => false, 'message' => 'Wait a minute before trying again.'], 429);
+    $_SESSION['kiosk_assist_starts'] = [...$starts, $now];
+    $card = lookupCardByUid($db, $uid);
+    if (!$card || empty($card['student_id']) || $card['status'] !== 'active'
+        || (!empty($card['expiry_date']) && $card['expiry_date'] < date('Y-m-d'))) {
+        queueKioskReply(['ok' => false, 'message' => 'This student card could not be used. Please see the registrar.']);
+    }
+    $request = bin2hex(random_bytes(16));
+    $_SESSION['kiosk_assist'] = ['request' => $request, 'uid' => $uid, 'student_id' => (int) $card['student_id'],
+        'txn_type' => $service, 'priority_group' => $lane, 'expires' => $now + 60, 'attempts' => 0];
+    queueKioskReply(['ok' => true, 'request' => $request]);
+}
 
 function padNumber(int $n): string {
     return str_pad((string)$n, 3, '0', STR_PAD_LEFT);
@@ -89,17 +134,23 @@ if ($action === 'join') {
         echo json_encode(['success' => false, 'message' => 'Invalid request method.']);
         exit;
     }
-    $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $cardUid = trim($input['card_uid'] ?? $input['uid'] ?? '');
-    $txnType = trim($input['txn_type'] ?? 'service');
-    $priorityGroup = trim($input['priority_group'] ?? 'student');
+    require_once __DIR__ . '/../shared/csrf_guard.php';
+    requireCsrf();
+    if (empty($_SESSION['queue_kiosk'])) {
+        queueKioskReply(['success' => false, 'message' => 'Reload the kiosk before tapping again.'], 403);
+    }
+    $input = json_decode(file_get_contents('php://input', false, null, 0, 8192), true) ?: [];
+    $card = $input['card_uid'] ?? $input['uid'] ?? '';
+    $cardUid = is_string($card) ? trim($card) : '';
+    $txnType = $input['txn_type'] ?? 'service';
+    $priorityGroup = $input['priority_group'] ?? 'student';
     $parentCheck = ($input['parent_id_check'] ?? false) === true;
     if ($parentCheck && $priorityGroup !== 'priority') {
         echo json_encode(['success' => false, 'code' => 'bad_lane', 'message' => 'Please select Parent / Guardian again.']);
         exit;
     }
 
-    if ($cardUid === '') {
+    if ($cardUid === '' || strlen($cardUid) > 50) {
         echo json_encode(['success' => false, 'message' => 'Card UID is required.']);
         exit;
     }
@@ -180,19 +231,36 @@ if ($action === 'join') {
         }
 
         $studentId = (int) $card['student_id'];
-        if (!$parentCheck && registrarVisionFlag('REGISTRAR_KIOSK_FACE_PILOT')) {
-            require_once __DIR__ . '/../shared/session_config.php';
-            $grant = $_SESSION['vision_grant'] ?? [];
-            $verified = ($grant['uid'] ?? null) === $cardUid && ($grant['student_id'] ?? null) === $studentId
-                && ($grant['expires'] ?? 0) >= time();
-            if ($verified) unset($_SESSION['vision_grant']);
-            session_write_close();
-            if (!$verified) {
-                echo json_encode(['success' => false, 'code' => 'face_required',
-                    'message' => 'Verify your face at the kiosk or ask the registrar to check your ID.']);
+        $assist = array_key_exists('assist_request', $input) || array_key_exists('assistant_uid', $input);
+        $assistant = null;
+        if ($assist) {
+            $pending = $_SESSION['kiosk_assist'] ?? [];
+            $assistantUid = $input['assistant_uid'] ?? null;
+            $request = $input['assist_request'] ?? null;
+            if ($parentCheck
+                || !is_string($assistantUid) || trim($assistantUid) === '' || strlen($assistantUid) > 50
+                || !is_string($request) || ($pending['request'] ?? null) !== $request
+                || ($pending['uid'] ?? null) !== $cardUid || ($pending['student_id'] ?? null) !== $studentId
+                || ($pending['txn_type'] ?? null) !== $txnType || ($pending['priority_group'] ?? null) !== $priorityGroup
+                || ($pending['expires'] ?? 0) < time() || ($pending['attempts'] ?? 0) >= 5
+                || $card['status'] !== 'active') {
+                echo json_encode(['success' => false, 'code' => 'assist_expired', 'message' => 'Start a new manual ID check.']);
                 exit;
             }
+            $_SESSION['kiosk_assist']['attempts']++;
+        } elseif (!$parentCheck) {
+            $pinStatus = kioskPinResult($db, $studentId, $input['pin'] ?? null);
+            if ($pinStatus !== 'ok') {
+                $message = match ($pinStatus) {
+                    'pin_missing' => 'Set a kiosk PIN in Student Portal → Profile, or request a manual ID check.',
+                    'pin_locked' => 'Too many PIN attempts. Wait five minutes or request a manual ID check.',
+                    'pin_invalid' => 'Incorrect PIN. Try again.',
+                    default => 'Enter your six-digit kiosk PIN.',
+                };
+                queueKioskReply(['success' => false, 'code' => $pinStatus, 'message' => $message]);
+            }
         }
+        if (!$assist) session_write_close();
         $studentName = trim(($card['first_name'] ?? '') . ' ' . ($card['last_name'] ?? '')) ?: 'Student';
         $studentNumber = $card['student_number'] ?? null;
         $course = $card['course'] ?? null;
@@ -225,6 +293,19 @@ if ($action === 'join') {
         // concurrent taps cannot both pass the live-ticket check.
         $db->beginTransaction();
         try {
+            if ($assist) {
+                $assistant = $db->fetchOne('SELECT r.*, s.status AS student_status FROM rfid_cards r JOIN students s ON s.id=r.student_id
+                    WHERE r.card_uid=? FOR UPDATE', [trim($assistantUid)]);
+                if (!$assistant || !rfidAssistEligible($assistant) || (int) $assistant['student_id'] === $studentId
+                    || (int) $assistant['student_id'] !== (int) ($assistant['assist_owner_id'] ?? 0)) {
+                    $db->rollBack();
+                    echo json_encode(['success' => false, 'code' => 'assist_denied',
+                        'message' => 'That card cannot approve this ID check. Tap an authorized assistant card.']);
+                    exit;
+                }
+                unset($_SESSION['kiosk_assist']);
+                session_write_close();
+            }
             $live = $db->fetchOne(
                 "SELECT * FROM queue_tickets
                  WHERE queue_date = ? AND student_id = ? AND status IN ('waiting','serving')
@@ -357,6 +438,19 @@ if ($action === 'join') {
             ];
             if ($parentCheck) $ticket['parent_id_check'] = 1;
             $ticketId = $db->insert('queue_tickets', $ticket);
+
+            if ($assistant) {
+                require_once __DIR__ . '/../shared/functions.php';
+                writeAuditActivity($db, null, 'queue_manual_id_check', null, 'queue_tickets', $ticketId, null, [
+                    'student_id' => $studentId,
+                    'student_name' => $studentName,
+                    'assistant_student_id' => (int) $assistant['student_id'],
+                    'assistant_card_id' => (int) $assistant['id'],
+                    'ticket_number' => $nextNumber,
+                    'queue_date' => $today,
+                    'method' => 'manual_id_check',
+                ]);
+            }
 
             $db->commit();
         } catch (Throwable $e) {

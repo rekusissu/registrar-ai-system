@@ -33,7 +33,7 @@ $server=isset($input['server_url']) && $input['server_url']!=='';
 if ($server) {
     $parts=parse_url((string)$input['server_url']);
     if (isset($parts['scheme']) || isset($parts['host']) || !str_ends_with((string)($parts['path']??''),'.php')) exportReply(400,['success'=>false,'message'=>'Invalid download target.']);
-    $allowed=['masterlist-folders.php','file-download.php','document-preview.php','student-template.php','generate-document-pdf.php'];
+    $allowed=['masterlist.php','masterlist-folders.php','file-download.php','document-preview.php','student-template.php','generate-document-pdf.php'];
     if (!in_array(basename($parts['path']),$allowed,true)) exportReply(400,['success'=>false,'message'=>'Unsupported report target.']);
     parse_str($parts['query']??'',$query);$resource=reportExportResource($parts['path'],$query);
 }

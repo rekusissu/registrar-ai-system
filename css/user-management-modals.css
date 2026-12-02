@@ -68,7 +68,6 @@
 .user-dialog-close:hover { background: #e1eeff; }
 .user-dialog-card > form { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0; }
 .user-dialog-body { min-height: 0; overflow: auto; padding: 16px; scrollbar-gutter: stable; }
-.user-dialog-columns { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(260px, 1fr); align-items: stretch; gap: 13px; }
 .user-form-stack { display: grid; align-content: start; gap: 12px; min-width: 0; }
 .user-panel { padding: 14px 15px; border: 1px solid var(--ua-border); border-radius: 13px; background: #fff; min-width: 0; }
 .user-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; }
@@ -104,27 +103,6 @@
 .user-dialog :is(.password-error, .user-save-error):empty { display: none; }
 .user-save-error { padding: 6px 16px 9px; }
 .user-password-target { margin: 0 0 12px; padding: 10px 13px; border-radius: 9px; background: #e7f1ff; font-weight: 650; overflow-wrap: anywhere; }
-.user-photo-panel { background: linear-gradient(150deg, #fff, #edf6ff); }
-.user-photo-picker { padding: 12px 10px 10px; text-align: center; border: 1px dashed #8bb0e1; border-radius: 10px; background: #f8fcff; }
-.user-photo-preview { position: relative; display: grid; place-items: center; width: 92px; height: 92px; margin: 0 auto 8px; overflow: hidden; border: 1px solid #9fc7f4; border-radius: 12px; color: #2676ca; background: #e4f2ff; font-size: 31px; }
-.user-photo-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #fff; }
-.user-photo-label { display: block; font-size: 13px; font-weight: 700; margin: 5px 0; }
-.user-photo-picker input { width: 100%; min-width: 0; max-width: 280px; color: var(--ua-muted); font-size: 12px; }
-.user-photo-picker input::file-selector-button, .user-photo-clear { border: 1px solid #b0c9e9; border-radius: 7px; padding: 7px 10px; color: #064fb1; background: #eaf4ff; font-family: inherit; font-weight: 650; cursor: pointer; }
-.user-photo-picker input::file-selector-button { margin: 0 6px 0 0; }
-.user-photo-clear { display: block; margin: 7px auto 0; font-size: 11px; }
-.user-photo-picker p { margin: 7px 0 0; color: var(--ua-muted); font-size: 11px; }
-.user-photo-check { margin: 9px 0; padding: 9px 10px; border: 1px solid #cfdef3; border-radius: 8px; background: #fff; font-size: 12px; color: var(--ua-ink); }
-.user-photo-check i { margin-right: 4px; color: var(--ua-blue); }
-.user-photo-check output { display: block; margin-top: 3px; color: var(--ua-muted); overflow-wrap: anywhere; }
-[data-photo-state="checking"] .user-photo-check { background: #edf5ff; border-color: #90baf2; }
-[data-photo-state="passed"] .user-photo-check { background: #edf9f2; border-color: #a7d8ba; }
-[data-photo-state="passed"] .user-photo-check output { color: #14693b; }
-[data-photo-state="error"] .user-photo-check { background: #fff3f3; border-color: #e7b7b7; }
-[data-photo-state="error"] .user-photo-check output { color: #982b32; }
-.user-photo-confirm { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.4; cursor: pointer; }
-.user-photo-confirm input { flex: none; margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--ua-blue); }
-.user-photo-confirm:has(:disabled) { color: var(--ua-muted); cursor: default; }
 .user-dialog-foot { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 11px 16px; border-top: 1px solid var(--ua-border); background: #f9fcff; }
 .user-dialog-foot small { margin-right: auto; color: var(--ua-muted); font-size: 11px; }
 .user-dialog-foot small i { color: var(--ua-blue); margin-right: 4px; }
@@ -132,7 +110,6 @@
 @media (max-width: 700px) {
     .user-dialog.active { padding: 9px; }
     .user-dialog .user-dialog-card { max-height: calc(100dvh - 18px); }
-    .user-dialog-columns { grid-template-columns: minmax(0, 1fr); }
     .user-dialog-head { padding: 12px; gap: 8px; }
     .user-dialog-title { padding-left: 9px; }
     .user-dialog-icon { width: 39px; height: 39px; font-size: 17px; }

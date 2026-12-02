@@ -152,3 +152,28 @@ if (!function_exists('app_url')) {
         return $base . $path;
     }
 }
+
+/** Public address for links that must work outside the current browser and network. */
+function app_public_base_url(): string
+{
+    static $base;
+    if ($base !== null) return $base;
+
+    $configured = trim((string) (function_exists('env') ? env('APP_PUBLIC_URL') : getenv('APP_PUBLIC_URL')));
+    if ($configured === '' && is_file(__DIR__ . '/config.local.php')) {
+        $local = include __DIR__ . '/config.local.php';
+        if (is_array($local)) $configured = trim((string) ($local['APP_PUBLIC_URL'] ?? ''));
+    }
+    $parts = parse_url($configured);
+    $valid = filter_var($configured, FILTER_VALIDATE_URL) &&
+        in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) &&
+        !empty($parts['host']) && !isset($parts['user'], $parts['pass']) &&
+        !isset($parts['user']) && !isset($parts['query']) && !isset($parts['fragment']);
+
+    return $base = $valid ? rtrim($configured, '/') : 'https://registrar.bcpsms2.com';
+}
+
+function app_public_url(string $path = ''): string
+{
+    return app_public_base_url() . '/' . ltrim($path, '/');
+}

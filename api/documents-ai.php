@@ -19,7 +19,7 @@ $method = $_SERVER['REQUEST_METHOD'];
 $userId = $_SESSION['user_id'];
 $docTypeLabels = [
     'enrollment' => 'Enrollment Form', 'transcript' => 'Transcript',
-    'health' => 'Health Record', 'photo' => '1x1 ID Photo', 'clearance' => 'Clearance',
+    'photo' => '1x1 ID Photo', 'clearance' => 'Clearance',
     'form_137' => 'Form 137', 'psa' => 'PSA Birth Certificate', 'other' => 'Other',
 ];
 
@@ -29,6 +29,11 @@ if ($method === 'POST' && $action === 'classify') {
     if (!$docId) { echo json_encode(['success' => false, 'message' => 'document_id required.']); exit; }
     $doc = $db->fetchOne("SELECT * FROM documents WHERE id = ?", [$docId]);
     if (!$doc) { echo json_encode(['success' => false, 'message' => 'Not found.']); exit; }
+    if ($doc['doc_type'] === 'health') {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'message' => 'Health records require manual review.']);
+        exit;
+    }
 
     $text = $doc['content_text'] ?? '';
     if ($text === '' && $doc['file_path'] && is_file($doc['file_path'])) {
@@ -63,6 +68,11 @@ if ($method === 'POST' && $action === 'validate') {
     if (!$docId) { echo json_encode(['success' => false, 'message' => 'document_id required.']); exit; }
     $doc = $db->fetchOne("SELECT * FROM documents WHERE id = ?", [$docId]);
     if (!$doc) { echo json_encode(['success' => false, 'message' => 'Not found.']); exit; }
+    if ($doc['doc_type'] === 'health') {
+        http_response_code(422);
+        echo json_encode(['success' => false, 'message' => 'Health records require manual review.']);
+        exit;
+    }
 
     // Extract text
     $text = $doc['content_text'] ?? '';

@@ -10,14 +10,6 @@
 //    include 'includes/header.php';
 // ============================================================
 
-require_once __DIR__ . '/../shared/registrar_vision.php';
-$visionGuardEnabled = registrarVisionFlag('REGISTRAR_SCREEN_GUARD')
-    && in_array($_SESSION['role'] ?? '', ['super_admin', 'registrar_admin', 'staff', 'acad_officer', 'department_head'], true)
-    && in_array(basename($_SERVER['SCRIPT_FILENAME'] ?? ''), ['students.php', 'file-storage.php', 'documents.php',
-        'masterlist.php', 'guardians.php', 'academic-history.php', 'status-tracker.php'], true);
-if ($visionGuardEnabled && !headers_sent()) {
-    header('Permissions-Policy: geolocation=(), microphone=(), camera=(self), fullscreen=(self)');
-}
 
 // Set default values if not defined
 $page_title = $page_title ?? 'BCP Registrar System';
@@ -44,9 +36,6 @@ $__csrfToken = htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8');
 
     <title><?= htmlspecialchars($page_title) ?> — BCP Registrar System</title>
     <meta name='csrf-token' content='<?= $__csrfToken ?>' />
-    <?php if ($visionGuardEnabled): ?>
-    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/registrar-vision.css?v=<?= filemtime(__DIR__ . '/../css/registrar-vision.css') ?>">
-    <?php endif; ?>
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="<?= $APP_ROOT ?>assets/images/BCP_LOGO.png" />
@@ -123,4 +112,4 @@ $__csrfToken = htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8');
     $app_api_base = rtrim(app_url('/api'), '/') . '/';
     ?>
 </head>
-<body<?= $visionGuardEnabled && !empty($_SESSION['vision_screen_locked']) ? ' data-vision-locked' : '' ?><?= !empty($body_page) ? ' data-page="' . htmlspecialchars($body_page) . '"' : '' ?> data-api-base="<?= htmlspecialchars($app_api_base, ENT_QUOTES, 'UTF-8') ?>">
+<body<?= !empty($body_page) ? ' data-page="' . htmlspecialchars($body_page) . '"' : '' ?> data-api-base="<?= htmlspecialchars($app_api_base, ENT_QUOTES, 'UTF-8') ?>">

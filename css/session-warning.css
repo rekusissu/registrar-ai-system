@@ -1,0 +1,26 @@
+/* Shared idle-session dialog. */
+.session-warning {
+    width: min(460px, calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 0;
+    color: #152a4b; background: #fff; border: 1px solid #cbdcf3; border-radius: 16px;
+    box-shadow: 0 24px 62px #122c5550;
+}
+.session-warning::backdrop { background: #11274d91; backdrop-filter: blur(4px); }
+.session-warning header, .session-warning footer {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 17px; background: #f7faff;
+}
+.session-warning header { border-bottom: 1px solid #dce5f2; }
+.session-warning header > div { flex: 1; min-width: 0; }
+.session-warning header small { font-size: 10px; color: #345a90; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.session-warning h2 { margin: 3px 0 0; font-size: 19px; line-height: 1.2; }
+.session-warning-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 10px; background: #1d55bd; color: white; }
+.session-warning-body { padding: 16px 17px; text-align: center; }
+.session-warning-body p { margin: 0 0 10px; color: #526681; }
+.session-warning-body p[data-session-status] { margin: 8px 0 0; font-size: 12px; }
+.session-warning-body p:empty { display: none; }
+.session-warning-clock { display: flex; justify-content: center; align-items: flex-start; gap: 9px; }
+.session-warning-clock div { display: grid; width: 86px; padding: 9px; border: 1px solid #dce5f2; border-radius: 9px; background: #f2f6fc; }
+.session-warning-clock strong, .session-warning-separator { font-variant-numeric: tabular-nums; line-height: 1.1; font-size: 34px; font-weight: 800; }
+.session-warning-separator { margin-top: 10px; color: #526681; }
+.session-warning-clock div span { font-size: 11px; color: #526681; }
+.session-warning footer { justify-content: flex-end; border-top: 1px solid #dce5f2; }
+.session-warning :is(button,a):focus-visible { outline: 2px solid #175bc5; outline-offset: 2px; }

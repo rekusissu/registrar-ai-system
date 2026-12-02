@@ -1,0 +1,49 @@
+.kiosk-pin {
+    text-align: center;
+    padding: clamp(1rem, 3vw, 2.5rem);
+    color: #102b59;
+}
+.kiosk-pin-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border: 1px solid #b0cff8;
+    border-radius: 12px;
+    background: #e5efff;
+    color: #1757bd;
+}
+.kiosk-pin h2 { margin: .65rem 0 .45rem; font-size: clamp(1.6rem, 4vw, 2.5rem); }
+.kiosk-pin [role="status"] { margin: 0 auto 1rem; max-width: 40rem; line-height: 1.5; }
+#kioskPinForm { width: min(100%, 17rem); margin: 0 auto; }
+#kioskPinForm label { display: block; text-align: left; margin-bottom: .35rem; font-weight: 700; }
+#kioskPinInput {
+    box-sizing: border-box; width: 100%; min-height: 50px;
+    border: 1px solid #8aafe7; border-radius: 10px; padding: .45rem;
+    font-size: 1.3rem; text-align: center; letter-spacing: .45em; color: #102b59;
+}
+.kiosk-pin-keypad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; margin-top: .65rem; }
+.kiosk-pin button, .kiosk-parent-dialog button {
+    min-height: 46px; border: 1px solid #a7c3ec; border-radius: 9px; padding: .45rem .75rem;
+    background: #fff; color: #1a4c97; font: 700 1rem system-ui, sans-serif; cursor: pointer;
+}
+.kiosk-pin button:disabled { opacity: .55; cursor: wait; }
+.kiosk-pin button:focus-visible, .kiosk-pin input:focus-visible, .kiosk-parent-dialog button:focus-visible {
+    outline: 3px solid #2582ea; outline-offset: 2px;
+}
+.kiosk-pin-keypad button[type="submit"], .kiosk-parent-dialog [data-primary] { background: #1559cb; color: #fff; border-color: #1559cb; }
+.kiosk-id-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem; margin-top: 1rem; }
+.kiosk-assist-steps {
+    width: min(100%, 36rem); margin: 1rem auto; padding: .85rem 1rem .85rem 2.25rem;
+    border: 1px solid #b0cff8; border-radius: 12px; background: #eef5ff; text-align: left;
+}
+.kiosk-assist-steps li + li { margin-top: .6rem; }
+.kiosk-assist-steps strong { display: block; }
+.kiosk-parent-dialog {
+    width: min(32rem, calc(100vw - 2rem)); padding: 1.5rem;
+    border: 1px solid #b9d5ff; border-radius: 16px;
+    background: #f7fbff; color: #102b59; font-family: system-ui, sans-serif;
+}
+.kiosk-parent-dialog::backdrop { background: #112e55b8; }
+.kiosk-parent-dialog h2 { margin: 0 0 .5rem; }
+.kiosk-parent-dialog form { display: flex; justify-content: flex-end; gap: .5rem; }

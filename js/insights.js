@@ -46,9 +46,11 @@
         month:      document.getElementById('reportMonth'),
         year:       document.getElementById('reportYear'),
         periodBox:  document.getElementById('periodControl'),
+        periodError: document.getElementById('insPeriodError'),
+        periodLabel: document.getElementById('insOverviewPeriod'),
+        comparison: document.getElementById('insComparison'),
         generate:   document.getElementById('generateBtn'),
         cardGrid:   document.getElementById('statCards'),
-        statusBadge: document.getElementById('statusBadge'),
         programBadge: document.getElementById('programBadge'),
         programCanvas: document.getElementById('programChart'),
         programEmptyNote: document.getElementById('programEmptyNote'),
@@ -310,7 +312,7 @@
 
             if (el.programEmptyNote) el.programEmptyNote.classList.toggle('is-empty', !pHas);
             if (el.programCanvas) el.programCanvas.style.display = pHas ? '' : 'none';
-            if (el.programBadge) el.programBadge.textContent = pHas ? p.labels.length + ' programs' : 'No data';
+            if (el.programBadge) el.programBadge.textContent = pHas ? p.labels.length + (p.labels.length === 1 ? ' program' : ' programs') : 'No data';
 
             if (pHas) {
                 // Rank by enrolment so position carries the ranking.
@@ -585,7 +587,6 @@
         }
 
         // ── Badges and labels tied to the reporting period ──
-        if (el.statusBadge) el.statusBadge.textContent = periodLabel;
         if (el.docBadge)    el.docBadge.textContent    = periodLabel;
         if (el.rfidBadge)   el.rfidBadge.textContent   = periodLabel;
         if (el.rfidTrendLabel) {
@@ -638,11 +639,14 @@
     // ─── Reporting period ───────────────────────────────────────
     function markReportStale(isStale) {
         state.stale = !!isStale;
-        if (!state.report) return;
+        if (!state.report && !state.figures) return;
         if (isStale) {
+            closeExportMenu();
+            el.printBtn.style.display = 'none';
+            el.exportBtn.style.display = 'none';
             if (el.reportMetaText) {
                 el.reportMetaText.textContent = 'Data refreshed for ' + (state.period.label || 'a new period')
-                    + ' — select Generate AI Insight to update the analysis.';
+                    + '. Generate an insight for the new period.';
             }
             if (el.reportSourceBadge) {
                 el.reportSourceBadge.textContent = 'Out of date';
@@ -655,7 +659,10 @@
         var month = parseInt(el.month.value, 10);
         var year  = parseInt(el.year.value, 10);
 
-        if (el.periodBox) el.periodBox.classList.add('is-busy');
+        el.periodBox.classList.add('is-busy');
+        el.periodError.hidden = true;
+        el.periodBox.setAttribute('aria-busy', 'true');
+        el.month.disabled = el.year.disabled = el.generate.disabled = true;
         showReportError('');
 
         fetch(ENDPOINTS.data + '?month=' + encodeURIComponent(month) + '&year=' + encodeURIComponent(year), {
@@ -669,16 +676,23 @@
                 state.period = Object.assign({}, state.period, json.data.period);
                 state.cards  = json.data.cards;
                 state.charts = json.data.charts;
+                el.periodLabel.textContent = state.period.label;
+                el.comparison.textContent = 'Compared with ' + state.period.prev_label;
 
                 renderCards(state.cards);
                 renderCharts({ period: state.period, charts: state.charts });
                 markReportStale(true);
             })
             .catch(function (err) {
-                showReportError('Could not refresh the dashboard: ' + err.message);
+                el.month.value = state.period.month;
+                el.year.value = state.period.year;
+                el.periodError.textContent = 'Could not refresh the dashboard: ' + err.message;
+                el.periodError.hidden = false;
             })
             .then(function () {
-                if (el.periodBox) el.periodBox.classList.remove('is-busy');
+                el.periodBox.classList.remove('is-busy');
+                el.periodBox.removeAttribute('aria-busy');
+                el.month.disabled = el.year.disabled = el.generate.disabled = false;
             });
     }
 
@@ -931,6 +945,12 @@
         el.reportOutput.style.display = 'none';
         el.reportMeta.style.display = 'none';
         el.reportFooter.style.display = 'none';
+        el.reportUnavailable.style.display = 'none';
+        el.reportFigures.style.display = 'none';
+        el.printBtn.style.display = 'none';
+        el.exportBtn.style.display = 'none';
+        el.month.disabled = el.year.disabled = true;
+        closeExportMenu();
         showReportError('');
         el.reportLoading.style.display = 'block';
         el.generate.disabled = true;
@@ -940,6 +960,7 @@
     function hideLoading() {
         el.reportLoading.style.display = 'none';
         el.generate.disabled = false;
+        el.month.disabled = el.year.disabled = false;
         // A report already exists for this period → the next click
         // regenerates it with a forced fresh model call.
         el.generate.innerHTML = state.report
@@ -990,8 +1011,7 @@
         // The narrative slot. Left genuinely empty on fallback - not filled with
         // the figures, and not filled with a template.
         if (hasAi) {
-            el.reportOutput.innerHTML = '<div class="ai-report-title"><i class="fas fa-chart-line"></i> AI Analysis Report</div>'
-                + markdownToHtml(report);
+            el.reportOutput.innerHTML = markdownToHtml(report);
             el.reportOutput.style.display = 'block';
             el.reportFooter.style.display = 'block';
         } else {
@@ -1157,46 +1177,31 @@
         function again() {
             waited += POLL_EVERY_MS;
             if (waited > POLL_GIVE_UP_MS) {
-                // The job is genuinely stuck or the server is gone. Say so
-                // plainly rather than spinning forever: the honest failure is
-                // that we stopped waiting, not that the analysis failed.
                 window.clearInterval(tick);
                 hideLoading();
-                showReportError('The analysis is taking longer than expected and has not finished yet. '
-                    + 'Close this page and open it again shortly - the report is saved as soon as it is written, '
-                    + 'so you will not pay for it twice.');
+                showReportError('The report is still processing. Try again shortly.');
                 el.reportEmpty.style.display = 'block';
                 return;
             }
-            pollOnce().then(function (j) {
-                if (j && j.success && j.data && j.data.status === 'ready' && j.data.report) {
-                    window.clearInterval(tick);
-                    hideLoading();
-                    // Re-fetched through the normal path so figures, source
-                    // badge and period all come from one authoritative
-                    // response rather than being assembled here.
+            pollOnce().then(function (result) {
+                if (!result || !result.success || !result.data || result.data.status !== 'ready') {
+                    window.setTimeout(again, POLL_EVERY_MS);
+                    return;
+                }
+                window.clearInterval(tick);
+                hideLoading();
+                if (result.data.report) {
+                    // Load the cached report together with its figures and source.
                     generateReport(false);
-                    return;
-                }
-                if (j && j.success && j.data && j.data.status === 'ready') {
-                    // Ready, but the job that was running did not write
-                    // anything this build understands. Fall back to one
-                    // synchronous attempt rather than reporting success on
-                    // an empty report.
-                    window.clearInterval(tick);
-                    hideLoading();
-                    showReportError('The analysis finished but could not be read back. Please generate it again.');
+                } else {
+                    showReportError('The report finished but could not be loaded. Try generating it again.');
                     el.reportEmpty.style.display = 'block';
-                    return;
                 }
-                // Still pending. Keep the clock honest.
-                if (loadingText) {
-                    loadingText.textContent = 'Still writing — a full report takes up to a minute. '
-                        + Math.round(waited / 1000) + 's';
-                }
+            }).catch(function () {
+                window.setTimeout(again, POLL_EVERY_MS);
             });
         }
-        window.setInterval(again, POLL_EVERY_MS);
+        window.setTimeout(again, POLL_EVERY_MS);
     }
 
     fetch(ENDPOINTS.report, {
@@ -1233,12 +1238,16 @@
                 });
             })
             .then(function (r) {
+                if (r.ok && r.json && r.json.success && r.json.data && r.json.data.status === 'pending') {
+                    startPolling();
+                    return;
+                }
                 window.clearInterval(tick);
-                hideLoading();
                 var t = document.getElementById('reportLoadingText');
                 if (t) t.textContent = 'Analysing registrar data…';
 
                 if (!r.ok) {
+                    hideLoading();
                     // The server did not answer with JSON.
                     //
                     // Anything that answers in the 5xx range with an HTML body
@@ -1264,19 +1273,13 @@
                 // it shows the banner and the figures and leaves the narrative
                 // slot empty. So the only question here is whether the server
                 // succeeded at all.
-                if (json && json.success && json.data && json.data.status === 'pending') {
-                    // Accepted and running. The spinner stays up and the clock
-                    // keeps counting while the poll waits for it.
-                    startPolling();
-                    return;
-                }
-
                 if (json && json.success && json.data) {
                     renderReport(json.data.report || '', json.data);
                 } else {
                     showReportError((json && json.message) || 'The server could not generate the analysis.');
                     el.reportEmpty.style.display = 'block';
                 }
+                hideLoading();
             })
             .catch(function (err) {
                 window.clearInterval(tick);
@@ -1344,7 +1347,7 @@
      * analysis stay available in the data endpoint and on screen.
      */
     function openPrintView() {
-        if (!state.report) return;
+        if (!state.report || state.stale) return;
 
         var logo = new URL('../assets/images/BCP_LOGO.png', window.location.href).href;
         var periodLabel = state.period.label || '';
@@ -1425,7 +1428,7 @@
     }
 
     function exportTxt() {
-        if (!state.report) return;
+        if (!state.report || state.stale) return;
         var text = 'AI ANALYSIS REPORT\n';
         text += 'Bestlink College of the Philippines — Office of the Registrar\n';
         text += 'Reporting period: ' + (state.period.label || '') + ' (compared with ' + (state.period.prev_label || '—') + ')\n';
@@ -1443,6 +1446,7 @@
     // ─── Wiring ─────────────────────────────────────────────────
     function closeExportMenu() {
         if (el.exportMenu) el.exportMenu.classList.remove('is-open');
+        if (el.exportBtn) el.exportBtn.setAttribute('aria-expanded', 'false');
     }
 
     if (el.generate) {
@@ -1464,10 +1468,16 @@
     if (el.exportBtn) {
         el.exportBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            if (el.exportMenu) el.exportMenu.classList.toggle('is-open');
+            if (el.exportMenu) el.exportBtn.setAttribute('aria-expanded', String(el.exportMenu.classList.toggle('is-open')));
         });
     }
     document.addEventListener('click', closeExportMenu);
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape' && el.exportMenu.classList.contains('is-open')) {
+            closeExportMenu();
+            el.exportBtn.focus();
+        }
+    });
 
     // ─── First paint (server-rendered payload) ──────────────────
     renderCards(state.cards);

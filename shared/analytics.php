@@ -275,14 +275,14 @@ function aiInsightProgramMetrics(array $period, int $topLimit = 8): array {
 
 // â”€â”€â”€ Metric blocks (one per data domain) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 /**
- * "+8 requests vs Jul 2026" / "-2 vs Jul 2026" / "Â±0 vs Jul 2026".
+ * "+8 requests vs Jul 2026" / "-2 vs Jul 2026" / "±0 vs Jul 2026".
  *
  * @param string $unit optional unit word shown before "vs" ("new", "issued", â€¦)
  */
 function aiInsightDelta(int $current, int $previous, string $prevLabel, string $unit = ''): array {
     $d    = $current - $previous;
     $dir  = $d > 0 ? 'up' : ($d < 0 ? 'down' : 'flat');
-    $sign = $d > 0 ? '+' : ($d < 0 ? '-' : 'Â±');
+    $sign = $d > 0 ? '+' : ($d < 0 ? '-' : '±');
     $text = $sign . abs($d) . ($unit !== '' ? ' ' . $unit : '') . ' vs ' . $prevLabel;
     return ['dir' => $dir, 'value' => $d, 'text' => $text];
 }
@@ -531,7 +531,7 @@ function aiInsightBuild(array $period): array {
             'badge'  => aiInsightDelta($rfid['issued_period'], $rfid['issued_previous'], $prev, 'issued'),
             'footer' => [
                 'dot'  => 'purple',
-                'text' => $rfid['active'] . ' active Â· ' . $rfid['expired'] . ' expired',
+                'text' => $rfid['active'] . ' active · ' . $rfid['expired'] . ' expired',
             ],
         ],
         [
@@ -543,7 +543,7 @@ function aiInsightBuild(array $period): array {
             'badge'  => aiInsightDelta($docs['total'], $docs['previous'], $prev, 'requests'),
             'footer' => [
                 'dot'  => 'blue',
-                'text' => $docs['pending'] . ' pending Â· ' . $docs['completed'] . ' completed',
+                'text' => $docs['pending'] . ' pending · ' . $docs['completed'] . ' completed',
             ],
         ],
         [
@@ -555,12 +555,12 @@ function aiInsightBuild(array $period): array {
             'badge'  => aiInsightDelta($queue['students'], $queue['students_previous'], $prev, 'students'),
             'footer' => [
                 'dot'  => 'purple',
-                'text' => $queue['tickets'] . ' tickets Â· ' . $queue['today'] . ' today',
+                'text' => $queue['tickets'] . ' tickets · ' . $queue['today'] . ' today',
             ],
         ],
     ];
 
-    // â”€â”€â”€ Chart 1 Â· Student status distribution (pie) â”€â”€â”€
+    // â”€â”€â”€ Chart 1 · Student status distribution (pie) â”€â”€â”€
     $statusLabels = []; $statusValues = []; $statusColors = [];
     $claimed = [];
     foreach (aiInsightStatusBuckets() as $label => $meta) {
@@ -587,7 +587,7 @@ function aiInsightBuild(array $period): array {
         $statusColors[] = '#94a3b8';
     }
 
-    // â”€â”€â”€ Chart 2 Â· Student program distribution (bar) â”€â”€â”€
+    // â”€â”€â”€ Chart 2 · Student program distribution (bar) â”€â”€â”€
     $programLabels = []; $programTotals = []; $programNew = []; $programColors = [];
     $palette = ['#2563eb', '#7c3aed', '#0ea5e9', '#b45309', '#db2777', '#16a34a', '#0891b2', '#ea580c', '#64748b'];
     foreach ($programs['items'] as $i => $row) {
@@ -597,7 +597,7 @@ function aiInsightBuild(array $period): array {
         $programColors[] = $palette[$i % count($palette)];
     }
 
-    // â”€â”€â”€ Chart 3 Â· Document transaction overview (stacked bar) â”€â”€â”€
+    // â”€â”€â”€ Chart 3 · Document transaction overview (stacked bar) â”€â”€â”€
     $seriesColors = [
         'Pending'    => '#b45309',
         'Processing' => '#2563eb',
@@ -618,7 +618,7 @@ function aiInsightBuild(array $period): array {
         ];
     }
 
-    // â”€â”€â”€ Chart 4 Â· RFID overview (doughnut + 12-month trend) â”€â”€â”€
+    // â”€â”€â”€ Chart 4 · RFID overview (doughnut + 12-month trend) â”€â”€â”€
     $rfidLabels = []; $rfidValues = []; $rfidColors = [];
     $rfidMeta = [
         'active'   => ['Active',   '#16a34a'],

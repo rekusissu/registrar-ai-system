@@ -450,9 +450,7 @@ function buildDocumentPdf(array $request, array $student, ?array $catalog, strin
  */
 function documentVerifyUrl(string $qrHash): string
 {
-    $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
-    $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-    return $scheme . '://' . $host . app_url('verify.php?qr=' . urlencode($qrHash));
+    return app_public_url('verify.php?qr=' . rawurlencode($qrHash));
 }
 
 /**

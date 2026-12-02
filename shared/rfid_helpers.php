@@ -72,3 +72,10 @@ function resolveReaderLocation(Database $db, ?int $readerId): array {
     }
     return [$reader, $location];
 }
+/** An Assist grant can only be used by a current student with an active RFID card. */
+function rfidAssistEligible(array $card): bool {
+    return !empty($card['student_id']) && ($card['card_type'] ?? '') === 'rfid'
+        && ($card['status'] ?? '') === 'active'
+        && in_array($card['student_status'] ?? null, ['active', 'enrolled'], true)
+        && (empty($card['expiry_date']) || $card['expiry_date'] >= date('Y-m-d'));
+}

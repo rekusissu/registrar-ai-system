@@ -18,16 +18,8 @@ $passwordRequirements = passwordPolicyRequirements();
 
 $db = Database::getInstance();
 
-$photoStorage = (bool) $db->fetchColumn(
-    "SELECT COUNT(*) FROM information_schema.TABLES
-     WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='user_identity_photos'"
-);
-$photoStatusSql = $photoStorage
-    ? "EXISTS (SELECT 1 FROM user_identity_photos p WHERE p.user_id=u.id)"
-    : "NULL";
 $users = $db->fetchAll("
     SELECT u.id, u.email, u.full_name, u.role, u.is_active, u.created_at,
-           ($photoStatusSql) AS has_identity_photo,
            (SELECT MAX(a.created_at) FROM audit_logs a WHERE a.user_id=u.id AND a.action='login_success') AS last_login
     FROM users u
     WHERE u.role <> 'student'
@@ -35,7 +27,6 @@ $users = $db->fetchAll("
 ");
 $totalUsers = count($users);
 $activeUsers = count(array_filter($users, fn($u) => (int) $u['is_active'] === 1));
-$missingPhotos = $photoStorage ? count(array_filter($users, fn($u) => !(int) $u['has_identity_photo'])) : null;
 $roleLabels = [
     'super_admin' => 'Super Admin',
     'registrar_admin' => 'Registrar Admin',
@@ -47,7 +38,6 @@ $quickFilters = [
     ['all', 'All accounts', $totalUsers, 'blue', 'Staff and administrators'],
     ['active', 'Active', $activeUsers, 'green', 'Can sign in'],
     ['disabled', 'Disabled', $totalUsers - $activeUsers, 'amber', 'Sign-in blocked'],
-    ['missing', 'Needs ID photo', $missingPhotos, 'violet', $photoStorage ? 'Photo not on file' : 'Photo status unavailable'],
 ];
 $esc = static fn($value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $viewerRole = getCurrentUserRole();
@@ -68,12 +58,12 @@ include '../includes/sidebar.php';
     <div class="uw-title">
         <span>REGISTRAR / ACCOUNT MANAGEMENT</span>
         <h1>Users</h1>
-        <p>Manage staff access, sign-in details, and ID photos.</p>
+        <p>Manage staff access and sign-in details.</p>
     </div>
     <button class="btn btn-primary uw-add" type="button" onclick="openAddModal()"><i class="fas fa-user-plus" aria-hidden="true"></i> Add user</button>
 </header>
 
-<div class="stu-strip uw-metrics" role="group" aria-label="Filter accounts by status">
+<div class="stu-strip uw-metrics stu-strip-3" role="group" aria-label="Filter accounts by status">
     <?php foreach ($quickFilters as [$key, $label, $count, $tone, $detail]): ?>
         <button type="button" class="stu-metric tone-<?= $esc($tone) ?>" data-account-filter="<?= $esc($key) ?>"
             aria-pressed="<?= $key === 'all' ? 'true' : 'false' ?>" aria-controls="userBody" <?= $count === null ? 'disabled' : '' ?>>
@@ -105,14 +95,13 @@ include '../includes/sidebar.php';
     </div>
     <div class="uw-table-wrap" tabindex="0" role="region" aria-label="Staff account results">
         <table class="uw-table">
-            <thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">ID photo</th><th scope="col">Activity</th><th scope="col">Actions</th></tr></thead>
+            <thead><tr><th scope="col">Account</th><th scope="col">Role</th><th scope="col">Access</th><th scope="col">Activity</th><th scope="col">Actions</th></tr></thead>
             <tbody id="userBody">
             <?php foreach ($users as $u):
                 $name = trim($u['full_name']);
                 $parts = preg_split('/\s+/u', $name, -1, PREG_SPLIT_NO_EMPTY);
                 $initials = $parts ? mb_substr($parts[0], 0, 1) . (count($parts) > 1 ? mb_substr(end($parts), 0, 1) : '') : '?';
                 $isActive = (int) $u['is_active'] === 1;
-                $hasPhoto = (bool) $u['has_identity_photo'];
                 $canManage = $viewerRole === 'super_admin' || $u['role'] === 'staff';
                 $self = (int) $u['id'] === (int) $_SESSION['user_id'];
                 $uid = (int) $u['id'];
@@ -124,10 +113,6 @@ include '../includes/sidebar.php';
                     </div></th>
                     <td><span class="uw-role-chip" data-role="<?= $esc($u['role']) ?>"><?= $esc($roleLabels[$u['role']] ?? $u['role']) ?></span></td>
                     <td><span class="uw-badge <?= $isActive ? 'is-active' : 'is-disabled' ?>"><i class="fas fa-circle" aria-hidden="true"></i> <?= $isActive ? 'Active' : 'Disabled' ?></span></td>
-                    <td><span class="uw-badge <?= !$photoStorage ? 'is-disabled' : ($hasPhoto ? 'is-active' : 'is-missing') ?>">
-                        <i class="fas fa-<?= !$photoStorage ? 'circle-question' : ($hasPhoto ? 'circle-check' : 'circle-exclamation') ?>" aria-hidden="true"></i>
-                        <?= !$photoStorage ? 'Unavailable' : ($hasPhoto ? 'On file' : 'Missing') ?>
-                    </span></td>
                     <td class="uw-date"><strong><?= $u['last_login'] ? $esc(date('M j, Y · g:i A', strtotime($u['last_login']))) : 'No sign-in yet' ?></strong>
                         <small>Added <?= $esc(date('M j, Y', strtotime($u['created_at']))) ?></small></td>
                     <td><div class="uw-actions">
@@ -158,7 +143,6 @@ include '../includes/sidebar.php';
 <!-- Users dialogs -->
 <link rel="stylesheet" href="../css/password-field.css">
 <link rel="stylesheet" href="../css/user-management-modals.css?v=<?= filemtime(__DIR__ . '/../css/user-management-modals.css') ?>">
-<script defer src="../js/registrar-vision.js?v=<?= filemtime(__DIR__ . '/../js/registrar-vision.js') ?>"></script>
 <div class="modal-overlay user-dialog" id="addModal" data-tw-ready="1" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="addModalTitle">
 <div class="modal-content user-dialog-card">
     <header class="user-dialog-head">
@@ -166,12 +150,12 @@ include '../includes/sidebar.php';
         <div class="user-dialog-title">
             <span>BCP / USER MANAGEMENT</span>
             <h2 id="addModalTitle">Add User</h2>
-            <p>Set up a registrar account and verify the account holder’s photo.</p>
+            <p>Set up an account with the appropriate registrar role.</p>
         </div>
         <button class="user-dialog-close" type="button" onclick="closeModal('addModal')" aria-label="Close dialog"><i class="fas fa-xmark" aria-hidden="true"></i></button>
     </header>
 <form id="addForm">
-    <div class="user-dialog-body user-dialog-columns">
+    <div class="user-dialog-body">
         <div class="user-form-stack">
             <section class="user-panel" aria-labelledby="addDetailsTitle">
                 <div class="user-panel-heading"><h3 id="addDetailsTitle"><i class="fas fa-user" aria-hidden="true"></i> Account details</h3></div>
@@ -193,27 +177,6 @@ include '../includes/sidebar.php';
                 <div id="addPasswordError" class="password-error" role="alert"></div>
             </section>
         </div>
-        <section class="user-panel user-photo-panel" data-vision-upload id="addIdentity" aria-labelledby="addPhotoTitle">
-            <div class="user-panel-heading"><h3 id="addPhotoTitle"><i class="fas fa-id-card" aria-hidden="true"></i> 2×2 ID photo</h3><span>Required</span></div>
-            <div class="user-photo-picker">
-                <div class="user-photo-preview">
-                    <i class="fas fa-user" aria-hidden="true"></i>
-                    <img alt="Preview of selected ID photo" hidden>
-                </div>
-                <label class="user-photo-label" for="addIdPhoto">Choose a photo</label>
-                <input type="file" id="addIdPhoto" accept="image/jpeg,image/png" aria-describedby="addPhotoGuide addPhotoStatus" required>
-                <button type="button" class="user-photo-clear" data-photo-clear hidden>Remove selection</button>
-                <p id="addPhotoGuide">JPEG or PNG · 300 × 300 px minimum · Up to 1.5 MB</p>
-            </div>
-            <div class="user-photo-check">
-                <strong><i class="fas fa-shield-halved" aria-hidden="true"></i> Photo quality check</strong>
-                <output id="addPhotoStatus" role="status" aria-live="polite">Choose a photo to check its clarity and framing.</output>
-            </div>
-            <label class="user-photo-confirm" for="addPhotoConfirmed">
-                <input type="checkbox" id="addPhotoConfirmed" required>
-                <span>I verified that this photo belongs to the account holder.</span>
-            </label>
-        </section>
     </div>
     <div class="user-save-error" id="addSaveError" role="alert"></div>
     <footer class="user-dialog-foot">
@@ -232,13 +195,13 @@ include '../includes/sidebar.php';
         <div class="user-dialog-title">
             <span>BCP / USER MANAGEMENT</span>
             <h2 id="editModalTitle">Edit User</h2>
-            <p>Update account details or replace the ID photo.</p>
+            <p>Update the account name or role.</p>
         </div>
         <button class="user-dialog-close" type="button" onclick="closeModal('editModal')" aria-label="Close dialog"><i class="fas fa-xmark" aria-hidden="true"></i></button>
     </header>
 <form id="editForm">
     <input type="hidden" id="editId">
-    <div class="user-dialog-body user-dialog-columns">
+    <div class="user-dialog-body">
         <section class="user-panel" aria-labelledby="editDetailsTitle">
             <div class="user-panel-heading"><h3 id="editDetailsTitle"><i class="fas fa-user" aria-hidden="true"></i> Account details</h3></div>
             <div class="form-group"><label for="editFullName">Full Name <span style="color:#dc2626;">*</span></label><input type="text" id="editFullName" class="form-control" required></div>
@@ -246,31 +209,10 @@ include '../includes/sidebar.php';
             <p id="editEmailHelp" class="user-help">The sign-in email is fixed for this account.</p>
             <div class="form-group"><label for="editRole">Role</label><select id="editRole" class="form-control"><option value="staff">Staff</option><?php if (getCurrentUserRole() === 'super_admin'): ?><option value="registrar_admin">Registrar Admin</option><option value="acad_officer">Academic Officer</option><option value="department_head">Department Head</option><option value="super_admin" disabled>Super Admin (existing account)</option><?php endif; ?></select></div>
         </section>
-        <section class="user-panel user-photo-panel" data-vision-upload id="editIdentity" aria-labelledby="editPhotoTitle">
-            <div class="user-panel-heading"><h3 id="editPhotoTitle"><i class="fas fa-id-card" aria-hidden="true"></i> 2×2 ID photo</h3><span>Optional</span></div>
-            <div class="user-photo-picker">
-                <div class="user-photo-preview">
-                    <i class="fas fa-user" aria-hidden="true"></i>
-                    <img alt="Preview of selected ID photo" hidden>
-                </div>
-                <label class="user-photo-label" for="editIdPhoto">Add or replace photo</label>
-                <input type="file" id="editIdPhoto" accept="image/jpeg,image/png" aria-describedby="editPhotoGuide editPhotoStatus">
-                <button type="button" class="user-photo-clear" data-photo-clear hidden>Remove selection</button>
-                <p id="editPhotoGuide">JPEG or PNG · 300 × 300 px minimum · Up to 1.5 MB</p>
-            </div>
-            <div class="user-photo-check">
-                <strong><i class="fas fa-shield-halved" aria-hidden="true"></i> Photo quality check</strong>
-                <output id="editPhotoStatus" role="status" aria-live="polite">Choose a photo to check its clarity and framing.</output>
-            </div>
-            <label class="user-photo-confirm" for="editPhotoConfirmed">
-                <input type="checkbox" id="editPhotoConfirmed">
-                <span>I verified that this photo belongs to the account holder.</span>
-            </label>
-        </section>
     </div>
     <div class="user-save-error" id="editSaveError" role="alert"></div>
     <footer class="user-dialog-foot">
-        <small><i class="fas fa-circle-info" aria-hidden="true"></i> Choose a new photo only if it needs updating.</small>
+        <small><i class="fas fa-circle-info" aria-hidden="true"></i> Review the account details before saving.</small>
         <button type="button" class="btn btn-light" onclick="closeModal('editModal')">Cancel</button>
         <button type="submit" class="btn btn-primary">Save changes <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
     </footer>
@@ -333,8 +275,7 @@ function performSearch() {
         const active = Number(user.is_active) === 1;
         const matchesStatus = accountFilter === 'all'
             || (accountFilter === 'active' && active)
-            || (accountFilter === 'disabled' && !active)
-            || (accountFilter === 'missing' && user.has_identity_photo !== null && Number(user.has_identity_photo) === 0);
+            || (accountFilter === 'disabled' && !active);
         user.element.hidden = !(matchesQuery && matchesRole && matchesStatus);
         if (!user.element.hidden) count++;
     }
@@ -573,14 +514,11 @@ document.getElementById('addForm').addEventListener('submit', async function(e) 
             full_name: document.getElementById('addFullName').value,
             email: document.getElementById('addEmail').value,
             role: document.getElementById('addRole').value,
-            identity_photo: await document.getElementById('addIdentity').formPhoto(),
-            identity_photo_confirmed: document.getElementById('addPhotoConfirmed').checked,
             password
         });
-        if (d.photo_error) document.getElementById('addIdentity').showPhotoError(d.message);
         if (d.success) { showToast('User created successfully.', 'success'); window.location.reload(); }
         else {
-            if (!d.photo_error) document.getElementById('addSaveError').textContent = d.message || 'Failed to create user.';
+            document.getElementById('addSaveError').textContent = d.message || 'Failed to create user.';
             btn.disabled = false; btn.innerHTML = label;
         }
     } catch(e) { document.getElementById('addSaveError').textContent = 'Could not create the account. Check your connection and try again.'; btn.disabled = false; btn.innerHTML = label; }
@@ -597,13 +535,10 @@ document.getElementById('editForm').addEventListener('submit', async function(e)
         const d = await submitJson('../api/users.php?id=' + id, 'PUT', {
             full_name: document.getElementById('editFullName').value,
             role: document.getElementById('editRole').value,
-            identity_photo: await document.getElementById('editIdentity').formPhoto(),
-            identity_photo_confirmed: document.getElementById('editPhotoConfirmed').checked
         });
-        if (d.photo_error) document.getElementById('editIdentity').showPhotoError(d.message);
         if (d.success) { showToast('User updated.', 'success'); window.location.reload(); }
         else {
-            if (!d.photo_error) document.getElementById('editSaveError').textContent = d.message || 'Failed to update the account.';
+            document.getElementById('editSaveError').textContent = d.message || 'Failed to update the account.';
             btn.disabled = false; btn.innerHTML = label;
         }
     } catch(e) { document.getElementById('editSaveError').textContent = 'Could not save the account. Check your connection and try again.'; btn.disabled = false; btn.innerHTML = label; }

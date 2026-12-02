@@ -7,19 +7,11 @@
 // ============================================================
 
 require_once __DIR__ . '/../shared/security_headers.php';
-// For app_url() only. Deliberately NOT config.php: this page is public and
-// must render on a wall display even when the database is unreachable, and
-// config.php opens a mysqli connection at include time.
+require_once __DIR__ . '/../shared/csrf_guard.php';
+$_SESSION['queue_kiosk'] = true;
+$kioskCsrf = csrfToken();
+header('Cache-Control: no-store');
 require_once __DIR__ . '/../shared/app_path.php';
-require_once __DIR__ . '/../shared/registrar_vision.php';
-$visionPilot = registrarVisionFlag('REGISTRAR_KIOSK_FACE_PILOT');
-if ($visionPilot) {
-    require_once __DIR__ . '/../shared/csrf_guard.php';
-    $_SESSION['vision_kiosk'] = true;
-    $visionCsrf = csrfToken();
-    header('Permissions-Policy: geolocation=(), microphone=(), camera=(self), fullscreen=(self)');
-    header('Cache-Control: no-store');
-}
 
 $APP_ROOT = '../';
 $page_title = 'Queue Kiosk';
@@ -31,8 +23,8 @@ $api_base = rtrim(app_url('/api'), '/') . '/';
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
-    <?php if ($visionPilot): ?><meta name="csrf-token" content="<?= htmlspecialchars($visionCsrf, ENT_QUOTES) ?>"><?php endif; ?>
-    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/registrar-vision.css?v=<?= filemtime(__DIR__ . '/../css/registrar-vision.css') ?>">
+    <meta name="csrf-token" content="<?= htmlspecialchars($kioskCsrf, ENT_QUOTES) ?>">
+    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/kiosk-pin.css?v=<?= filemtime(__DIR__ . '/../css/kiosk-pin.css') ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title><?= htmlspecialchars($page_title) ?> — BCP Registrar System</title>
     <link rel="icon" type="image/x-icon" href="<?= $APP_ROOT ?>assets/images/favicon.ico" />
@@ -60,18 +52,13 @@ $api_base = rtrim(app_url('/api'), '/') . '/';
         <button class="q-tab-btn" data-tab="standing"><i class="fas fa-magnifying-glass"></i> Check my number</button>
     </div>
 
-    <section id="screen-tap" aria-label="Tap your student ID card">
-      <div class="kt-ready kt-frame"><div class="kt-main"><span class="kt-open-badge"><i class="fas fa-circle-check" aria-hidden="true"></i> Queue open</span><div class="kt-eyebrow">SELF-SERVICE QUEUE</div><h2>Your next step starts here.</h2><p>Tap your student ID card on the reader to get a queue number.</p>
+    <section id="screen-tap" aria-label="Start a queue request">
+      <div class="kt-ready kt-frame"><div class="kt-main"><span class="kt-open-badge"><i class="fas fa-circle-check" aria-hidden="true"></i> Queue open</span><div class="kt-eyebrow">SELF-SERVICE QUEUE</div><h2>Your next step starts here.</h2><p>Tap your RFID card on the reader to begin.</p>
       <div class="kt-reader-art" aria-hidden="true"><div class="assign-rfid-art kt-rfid-float" aria-label="Campus RFID card illustration"><div class="assign-art-brand"><img src="../assets/images/BCP_LOGO.png" alt="Bestlink College crest"><div><strong>Bestlink College</strong><small>CAMPUS ACCESS</small></div></div><svg class="assign-coil" viewBox="0 0 120 120" fill="none" aria-hidden="true"><g stroke="#18e7ff" stroke-width="1.6" stroke-linecap="round"><path d="M49 109a50 50 0 1 1 22 0M50 101a42 42 0 1 1 20 0M51 93a34 34 0 1 1 18 0M52 85a26 26 0 1 1 16 0"/></g><g fill="#83f0ff"><circle cx="49" cy="109" r="2.2"/><circle cx="71" cy="109" r="2.2"/><circle cx="50" cy="101" r="2"/><circle cx="70" cy="101" r="2"/><circle cx="51" cy="93" r="1.8"/><circle cx="69" cy="93" r="1.8"/><circle cx="52" cy="85" r="1.7"/><circle cx="68" cy="85" r="1.7"/></g></svg><div class="assign-art-bottom"><div><small>CARD UID</small><strong>— — — — —</strong></div><span>RFID</span></div></div>
 <div class="kt-reader-ring"><span></span><span></span><span></span><i class="fas fa-wifi"></i></div></div>
-      <h3>Tap your student ID card</h3><p class="kt-help">Keep your card near the reader until confirmed.</p><div class="kt-ready-state"><span></span>Ready to scan</div></div>
-      <aside class="kt-guide"><h2>Before you join</h2><ol><li><b>1</b><span>Tap your card</span></li><li><b>2</b><span>Choose your service</span></li><li><b>3</b><span>Keep your queue number</span></li></ol><p><i class="fas fa-shield-halved" aria-hidden="true"></i> Your queue number will appear on screen.</p></aside></div>
+      <h3>Tap your RFID card</h3><div class="kt-ready-state"><span></span>Ready to scan</div></div>
+      <aside class="kt-guide"><h2>Before you join</h2><ol><li><b>1</b><span>Tap your card</span></li><li><b>2</b><span>Choose your service and lane</span></li><li><b>3</b><span>Enter your PIN and get your number</span></li></ol><p><i class="fas fa-shield-halved" aria-hidden="true"></i> Parents and guardians join Priority and show a valid ID at the registrar.</p></aside></div>
     </section>
-    <!-- LANE PICKER — shown after the card is read.
-         Two questions, one at a time. The first is WHAT you came for;
-         the second is WHO you are. Keeping them on separate screens
-         (rather than four buttons, or a dropdown) means the choice is
-         always two taps at most and never a misread small label. -->
     <div id="screen-pick" style="display:none;">
         <div class="lane-pick" id="lanePick">
             <div class="lane-head">
@@ -88,6 +75,34 @@ $api_base = rtrim(app_url('/api'), '/') . '/';
         </div>
     </div>
 
+        <section id="screen-scan" class="kt-frame kiosk-pin" aria-labelledby="kioskScanTitle" hidden>
+            <div class="kiosk-pin-content">
+                <div class="kiosk-pin-icon" aria-hidden="true"><i class="fas fa-lock"></i></div>
+                <h2 id="kioskScanTitle">Enter your kiosk PIN</h2>
+                <p id="kioskScanStatus" role="status">Use the six-digit PIN you set in Student Portal.</p>
+                <form id="kioskPinForm" method="post">
+                    <label for="kioskPinInput">Six-digit PIN</label>
+                    <input type="password" id="kioskPinInput" inputmode="numeric" autocomplete="off"
+                           maxlength="6" pattern="[0-9]{6}" required>
+                    <div class="kiosk-pin-keypad" aria-label="PIN keypad">
+                        <?php for ($digit = 1; $digit <= 9; $digit++): ?>
+                            <button type="button" data-pin-digit="<?= $digit ?>"><?= $digit ?></button>
+                        <?php endfor; ?>
+                        <button type="button" data-pin-delete aria-label="Delete last digit"><i class="fas fa-delete-left" aria-hidden="true"></i></button>
+                        <button type="button" data-pin-digit="0">0</button>
+                        <button type="submit" id="kioskPinSubmit" aria-label="Verify PIN"><i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+                    </div>
+                </form>
+                <ol id="kioskAssistSteps" class="kiosk-assist-steps" hidden>
+                    <li><span><strong>Show your school ID</strong>Let the student assistant check your physical ID.</span></li>
+                    <li><span><strong>Assistant taps their RFID card</strong>Your queue number appears after the tap is accepted.</span></li>
+                </ol>
+                <div class="kiosk-id-actions">
+                    <button type="button" id="kioskScanHelp">Request manual ID check</button>
+                    <button type="button" id="kioskScanCancel">Cancel</button>
+                </div>
+            </div>
+        </section>
     <!-- CLOSED — the queue is not taking numbers. Replaces the tap
          prompt entirely so nobody starts a tap that cannot finish.
 
@@ -152,26 +167,13 @@ $api_base = rtrim(app_url('/api'), '/') . '/';
 
 </div>
 
-<dialog id="visionParent" class="vision-dialog" aria-labelledby="visionParentTitle">
-    <h2 id="visionParentTitle">Parent or guardian</h2>
+<dialog id="kioskParent" class="kiosk-parent-dialog" aria-labelledby="kioskParentTitle">
+    <h2 id="kioskParentTitle">Parent or guardian</h2>
     <p>Please present a valid ID to the registrar for verification.</p>
-    <form method="dialog" class="vision-actions">
+    <form method="dialog">
         <button value="cancel">Cancel</button><button value="continue" data-primary>Continue</button>
     </form>
 </dialog>
-<?php if ($visionPilot): ?>
-<dialog id="visionKiosk" class="vision-dialog" aria-labelledby="visionKioskTitle">
-    <h2 id="visionKioskTitle">Verify your identity</h2>
-    <p role="status"></p>
-    <video autoplay playsinline muted hidden aria-label="Camera preview"></video>
-    <div class="vision-actions">
-        <button type="button" data-step data-primary>Start camera</button>
-        <button type="button" data-vision-manual>Continue with staff</button>
-        <form method="dialog"><button value="cancel">Cancel</button></form>
-    </div>
-</dialog>
-<?php endif; ?>
-<script defer src="<?= $APP_ROOT ?>js/registrar-vision.js?v=<?= filemtime(__DIR__ . '/../js/registrar-vision.js') ?>"></script>
 
 <!-- Hidden RFID capture input: reader types the UID and presses Enter -->
 <input type="text" aria-label="RFID card reader" id="cardInput" class="q-hidden-input" autocomplete="off" />

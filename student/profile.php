@@ -54,6 +54,30 @@ $statusPillCls  = $statusPillDot = $statusMeta['class'];
 <main class="dashboard-main">
     <div class="dashboard-container" style="max-width: 900px; margin: 0 auto;">
 
+        <?php if (getCurrentUserRole() === 'student'): ?>
+        <section class="kiosk-pin-settings" aria-labelledby="kioskPinTitle">
+            <h2 id="kioskPinTitle">Kiosk PIN</h2>
+            <p>Set or reset the six-digit PIN you use with your RFID card at the queue kiosk.</p>
+            <form id="kioskPinSettings" method="post">
+                <div class="kiosk-pin-settings-fields">
+                    <label for="kioskPortalPassword">Portal password
+                        <input class="form-control" type="password" id="kioskPortalPassword" name="current_password" autocomplete="current-password" required>
+                    </label>
+                    <label for="newKioskPin">New PIN
+                        <input class="form-control" type="password" id="newKioskPin" name="pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required>
+                    </label>
+                    <label for="confirmKioskPin">Confirm PIN
+                        <input class="form-control" type="password" id="confirmKioskPin" name="confirm_pin" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" required>
+                    </label>
+                </div>
+                <div class="kiosk-pin-settings-actions">
+                    <button type="submit" class="btn btn-primary">Save kiosk PIN</button>
+                    <span id="kioskPinSettingsStatus" role="status"></span>
+                </div>
+            </form>
+        </section>
+        <?php endif; ?>
+
         <!-- Resume Header Section -->
         <div style="background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 40px; margin-bottom: 32px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);">
 
@@ -303,6 +327,40 @@ $statusPillCls  = $statusPillDot = $statusMeta['class'];
 
     </div>
 </main>
+
+<script>
+(() => {
+    const form = document.getElementById('kioskPinSettings');
+    if (!form) return;
+    const status = document.getElementById('kioskPinSettingsStatus');
+    const button = form.querySelector('button[type=submit]');
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        const fields = new FormData(form);
+        const data = Object.fromEntries(fields);
+        if (data.pin !== data.confirm_pin) {
+            status.textContent = 'The PINs do not match.';
+            return;
+        }
+        button.disabled = true;
+        status.textContent = 'Saving PIN…';
+        try {
+            const response = await fetch('../api/settings.php', {
+                method: 'PUT',
+                headers: {'Content-Type': 'application/json', 'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content},
+                body: JSON.stringify({section: 'kiosk_pin', ...data}),
+            });
+            const result = await response.json();
+            status.textContent = result.message || 'The PIN could not be saved.';
+            if (result.success) form.reset();
+        } catch {
+            status.textContent = 'Could not reach the PIN settings. Try again.';
+        } finally {
+            button.disabled = false;
+        }
+    });
+})();
+</script>
 
 <script>
 (function() {

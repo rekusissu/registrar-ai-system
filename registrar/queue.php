@@ -26,18 +26,9 @@ include '../includes/header.php';
 include '../includes/sidebar.php';
 $header_title       = 'Queue';
 $header_subtitle    = 'REGISTRAR CONSOLE';
-$header_description = 'Call tickets at the window, clear the line, and keep a record of everyone served today.';
+$header_description = 'Call tickets, manage service windows, and review the day’s activity.';
 $header_icon        = 'fa-bullhorn';
 $header_actions     = '
-    <div class="q-window">
-        <label for="windowSelect">Window</label>
-        <select id="windowSelect">
-            <option value="1">1 &middot; Service &middot; Priority</option>
-            <option value="2">2 &middot; Service &middot; Student</option>
-            <option value="3">3 &middot; Claim &middot; Priority</option>
-            <option value="4">4 &middot; Claim &middot; Student</option>
-        </select>
-    </div>
     <button class="btn btn-secondary" id="btnDayPanel"><i class="fas fa-sliders"></i> Queue settings</button>
     <a href="../queue/monitor.php" target="_blank" class="btn btn-secondary"><i class="fas fa-tv"></i> Open Monitor</a>
     <a href="../queue/kiosk.php" target="_blank" class="btn btn-secondary"><i class="fas fa-credit-card"></i> Open Kiosk</a>
@@ -45,179 +36,290 @@ $header_actions     = '
 
 ?>
 <style>
-/* Queue console — registrar-blue system.
-   Scoped to data-page="console" because queue.css is also loaded by the
-   public kiosk and monitor screens, which must keep their own look. */
-body[data-page="console"]{background:#f5f7fb;color:#0f172a}
-body[data-page="console"] .dashboard-main{padding:24px clamp(18px,2.5vw,38px) 48px;background:linear-gradient(180deg,#eef4ff 0,#f8faff 300px,#f8faff 100%);min-height:auto}
+body[data-page="console"] {
+    background: #f3f6fc;
+    color: #142c52;
+}
+body[data-page="console"] .dashboard-main {
+    min-height: 100vh;
+    background: linear-gradient(180deg, #edf4ff, #f7f9fd 340px);
+}
+.q-console, .q-dialog {
+    --q-ink: #142c52;
+    --q-muted: #516680;
+    --q-line: #d5e1f2;
+    --q-blue: #1855cb;
+}
+.q-console { container: queue / inline-size; }
+body[data-page="console"] main .q-console .app-page-heading {
+    background: linear-gradient(112deg, #fff 15%, #e8f1ff) !important;
+}
+.q-console .app-page-heading .btn { box-sizing: border-box; min-height: 40px; }
 
-/* ── Header ───────────────────────────────────────────── */
-.q-head{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap;margin:0 0 16px;padding:25px 27px;border:1px solid #c7d7fe;border-radius:19px;background:linear-gradient(120deg,#eff6ff,#fff 68%);box-shadow:0 10px 30px rgba(37,99,235,.08)}
-.q-kicker{display:flex;align-items:center;gap:7px;margin-bottom:7px;color:#1d4ed8;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
-.q-head h1{margin:0 0 5px;font-size:28px;line-height:1.1;letter-spacing:-.03em;color:#172554}
-.q-head p{max-width:620px;margin:0;font-size:12.5px;line-height:1.5;color:#64748b}
-.q-head .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-/* box-sizing matters here: the shared stylesheets have no global
-   `* { box-sizing }` reset, and the UA sheet applies border-box to <button>
-   but not to <a>. The two anchors below would otherwise be ~18px taller
-   than they intend, since min-height would resolve against the content box. */
-.q-head .header-actions .btn{box-sizing:border-box;min-height:36px;font-size:12px}
-.q-window{display:flex;align-items:center;gap:8px;padding:7px 8px 7px 13px;border:1px solid #dbeafe;border-radius:11px;background:#fff}
-.q-window label{font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase;color:#1d4ed8;white-space:nowrap}
-.q-window select{padding:4px 8px;border:1px solid #cbd5e1;border-radius:7px;background:#f8faff;color:#1e293b;font:600 13px Inter,sans-serif;cursor:pointer}
-.q-window select:focus{outline:0;border-color:#2563eb;box-shadow:0 0 0 4px rgba(37,99,235,.1)}
+.q-openbar {
+    --q-state: #11623d;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    padding: 9px 14px;
+    margin: 0 0 16px;
+    border: 1px solid #b8e0ca;
+    border-radius: 12px;
+    background: #effaf4;
+}
+.q-openbar.is-closed { --q-state: #a32229; border-color: #efc9ce; background: #fff3f4; }
+.q-openbar.is-loading { --q-state: #42608d; border-color: var(--q-line); background: #f8fbff; }
+.ob-status { display: flex; flex: 1 1 290px; flex-wrap: wrap; align-items: center; gap: 4px 9px; min-width: 0; }
+.ob-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--q-state); }
+.ob-text { color: var(--q-state); font-size: 13px; }
+.ob-sub { color: var(--q-muted); font-size: 12px; }
+.q-openbar .ob-action { min-height: 36px; font-size: 12px; }
 
-/* ── Stat strip ───────────────────────────────────────── */
-.q-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin:0 0 16px;background:#fff;border:1px solid #dbeafe;border-radius:16px;box-shadow:0 6px 22px rgba(15,23,42,.04);overflow:hidden}
-.q-metric{position:relative;padding:18px 20px;border-right:1px solid #e2e8f0}
-.q-metric:last-child{border-right:0}
-.q-metric::after{content:"";position:absolute;left:20px;right:20px;bottom:0;height:3px;background:#dbeafe}
-.q-metric.is-waiting::after{background:#d97706}
-.q-metric.is-serving::after{background:#1d4ed8}
-.q-metric.is-done::after{background:#16a34a}
-.q-metric.is-noshow::after{background:#dc2626}
-.q-metric .q-label{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#64748b}
-.q-metric .q-value{margin-top:6px;font-size:30px;font-weight:800;line-height:1;color:#0f172a;font-variant-numeric:tabular-nums}
-.q-metric.is-serving .q-value{color:#1d4ed8}
+.q-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 0 16px; }
+.q-metric {
+    --q-tone: #8a4f03;
+    --q-soft: #fff1d7;
+    --q-accent: #e4951f;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: 'icon label' 'icon value';
+    align-content: center;
+    align-items: center;
+    gap: 5px 12px;
+    min-width: 0;
+    padding: 16px;
+    border-right: 1px solid var(--q-line);
+    background: linear-gradient(145deg, #fff 34%, #f7faff);
+    box-shadow: inset 0 -3px var(--q-accent);
+}
+.q-metric:last-child { border-right: 0; }
+.q-metric.is-serving { --q-tone: #174db4; --q-soft: #e7efff; --q-accent: #2b68e7; }
+.q-metric.is-done { --q-tone: #137249; --q-soft: #def8e9; --q-accent: #1b9a63; }
+.q-metric.is-noshow { --q-tone: #a12636; --q-soft: #fce9ed; --q-accent: #d95869; }
+.q-metric-icon {
+    grid-area: icon;
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    color: var(--q-tone);
+    background: var(--q-soft);
+    font-size: 15px;
+}
+.q-label { grid-area: label; color: var(--q-muted); font-size: 11px; font-weight: 700; }
+.q-value { grid-area: value; color: var(--q-ink); font-size: 26px; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
 
-/* ── Open/closed banner ────────────────────────────────────
-   A status, not a control: the left rule and the dot carry the
-   state, and only the one legal action is offered. Offering both
-   buttons at once invites a registrar to press the wrong one. */
-.q-openbar{display:flex;align-items:center;gap:11px;margin:0 0 16px;padding:13px 18px;border:1px solid #bbf7d0;border-left:4px solid #16a34a;border-radius:13px;background:#f0fdf4}
-.q-openbar .ob-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#16a34a}
-.q-openbar .ob-text{font-size:14px;font-weight:800;letter-spacing:.01em;color:#15803d}
-.q-openbar .ob-sub{font-size:12.5px;color:#475569}
-.q-openbar .ob-action{margin-left:auto;box-sizing:border-box;min-height:34px;font-size:12px}
-.q-openbar.is-closed{border-color:#fecaca;border-left-color:#dc2626;background:#fef2f2}
-.q-openbar.is-closed .ob-dot{background:#dc2626}
-.q-openbar.is-closed .ob-text{color:#b91c1c}
+.q-console .panel, .q-strip {
+    border: 1px solid var(--q-line);
+    border-radius: 15px;
+    background: #fff;
+    box-shadow: 0 5px 16px #17366d0a;
+    overflow: hidden;
+}
+.q-console .panel { padding: 0; margin: 0 0 16px; min-width: 0; }
+.q-console .panel-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px 12px;
+    min-height: 50px;
+    margin: 0;
+    box-sizing: border-box;
+    padding: 9px 16px;
+    border-bottom: 1px solid var(--q-line);
+    background: #f7faff;
+}
+.q-console .panel-title { display: flex; align-items: center; gap: 9px; margin: 0; padding: 0; font-size: 15px; font-weight: 750; color: var(--q-ink); }
+.q-console .panel-title i { color: var(--q-blue); }
 
-/* ── History date filter ─────────────────────────────────── */
-.date-nav{display:flex;align-items:center;gap:6px}
-.dn-btn,.dn-today{box-sizing:border-box;height:30px;min-width:30px;padding:0 9px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#475569;font:600 12px Inter,sans-serif;cursor:pointer;transition:border-color .15s,background .15s}
-.dn-btn:hover,.dn-today:hover{border-color:#2563eb;background:#eff6ff;color:#1d4ed8}
-.dn-btn:disabled{opacity:.4;cursor:not-allowed;border-color:#e2e8f0;background:#fff;color:#94a3b8}
-.dn-btn:focus-visible,.dn-today:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}
-.dn-input{box-sizing:border-box;height:30px;padding:0 8px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font:600 12.5px Inter,sans-serif}
-.dn-input:focus{outline:0;border-color:#2563eb;box-shadow:0 0 0 3px rgba(37,99,235,.12)}
+.q-window {
+    display: grid;
+    gap: 5px;
+    padding: 11px 14px 12px;
+    border-bottom: 1px solid var(--q-line);
+    background: #f7faff;
+}
+.q-window select, .q-window .bcp-select { width: 100%; min-width: 0; }
+.q-window .bcp-select-trigger { min-height: 44px; }
+.q-window .bcp-select-trigger > span { white-space: normal; overflow-wrap: anywhere; }
+.q-window label { font-size: 12px; font-weight: 650; color: var(--q-muted); }
+.q-window select, .dn-input, .dn-btn, .dn-today {
+    box-sizing: border-box;
+    max-width: 100%;
+    min-height: 34px;
+    padding: 0 9px;
+    border: 1px solid #c3d4eb;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--q-ink);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+}
+.q-window select, .dn-btn, .dn-today { cursor: pointer; }
+.dn-btn:hover:not(:disabled), .dn-today:hover { background: #e9f1ff; color: var(--q-blue); }
+.dn-btn:disabled { opacity: .45; cursor: default; }
+.date-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.q-console :focus-visible, .q-dialog :focus-visible { outline: 2px solid var(--q-blue); outline-offset: 2px; }
+.q-console .table-responsive:focus-visible { outline-offset: -2px; }
 
-/* ── Lane chip ───────────────────────────────────────────────
-   Reuses the kiosk's palette so the console and the kiosk agree
-   on what "priority" looks like: amber, both places. */
-.chip.lane-service{background:#dbeafe;color:#1d4ed8}
-.chip.lane-claim{background:#ccfbf1;color:#0f766e}
-.chip.lane-priority{background:#fef3c7;color:#b45309}
+.q-console .win-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 10px; }
+.q-console .win-chip { padding: 8px 9px; border-radius: 9px; }
+.q-console .win-chip.is-current { outline: 2px solid #3e76dd; outline-offset: -2px; }
+.q-console .wc-lane { color: #506583; font-size: 11px; text-transform: none; }
+.q-console .wc-name { color: var(--q-muted); }
+.q-console .wc-t { font-size: 14px; }
 
-/* ── Day settings modal ─────────────────────────────────── */
-.day-lead{margin:0 0 16px;font-size:12.5px;line-height:1.5;color:#64748b}
-.day-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.day-check{display:flex;align-items:flex-start;gap:9px;margin:4px 0 18px;padding:11px 13px;border:1px solid #e2e8f0;border-radius:10px;background:#f8faff;cursor:pointer}
-.day-check input{margin-top:2px;accent-color:#2563eb}
-.day-check b{display:block;font-size:13px;font-weight:700;color:#0f172a}
-.day-check small{display:block;font-size:11.5px;color:#64748b;margin-top:2px;line-height:1.4}
-.day-rule{display:flex;align-items:center;gap:10px;margin:0 0 12px;font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#64748b}
-.day-rule::after{content:"";flex:1 1 auto;height:1px;background:#e2e8f0}
-.day-note{margin:14px 0 0;font-size:11.5px;line-height:1.5;color:#94a3b8}
-@media(max-width:560px){.day-grid{grid-template-columns:1fr}.q-openbar{flex-wrap:wrap}.q-openbar .ob-action{margin-left:0}}
+.q-split { display: grid; grid-template-columns: minmax(230px, .78fr) minmax(0, 2fr); align-items: stretch; gap: 14px; margin-bottom: 16px; }
+.q-console .q-split > .panel { display: flex; flex-direction: column; margin: 0; }
+.q-window-badge { padding: 4px 8px; border-radius: 20px; background: #e8efff; color: #174aa5; font-size: 11px; font-weight: 750; }
+.q-window-badge:empty { display: none; }
 
-/* ── Panels ───────────────────────────────────────────── */
-body[data-page="console"] .panel{border:1px solid #dbeafe;border-radius:16px;background:#fff;box-shadow:0 8px 24px rgba(15,23,42,.045);margin-bottom:16px;overflow:hidden}
-body[data-page="console"] .panel-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 18px;background:#f8faff;border-bottom:1px solid #e5e7eb}
-body[data-page="console"] .panel-title{display:flex;align-items:center;gap:8px;padding:0;font-size:13px;font-weight:700;letter-spacing:-.01em;color:#1e293b}
-body[data-page="console"] .panel-title i{color:#2563eb;font-size:12px}
-body[data-page="console"] .table-responsive{margin:0}
-body[data-page="console"] .table{margin:0;width:100%;border-collapse:collapse}
-body[data-page="console"] .table thead th{padding:11px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;color:#475569;font-size:10px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;text-align:left;white-space:nowrap}
-body[data-page="console"] .table tbody td{padding:11px 14px;border-bottom:1px solid #f1f5f9;color:#1e293b;font-size:13px;vertical-align:middle}
-body[data-page="console"] .table tbody tr:last-child td{border-bottom:0}
-body[data-page="console"] .table tbody tr:hover{background:#eff6ff}
-body[data-page="console"] .student-avatar.blue{background:#dbeafe;color:#1d4ed8}
-body[data-page="console"] .chip.blue{background:#dbeafe;color:#1d4ed8}
-body[data-page="console"] .action-btn.delete{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
-body[data-page="console"] .action-btn.delete:hover{background:#dc2626;color:#fff}
-body[data-page="console"] .empty-state{color:#94a3b8}
-body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding:0;vertical-align:middle;text-align:center}
+.q-idle, .q-table-empty {
+    box-sizing: border-box;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 6px;
+    min-height: 150px;
+    padding: 16px;
+    text-align: center;
+}
+.q-idle { flex: 1; min-height: 200px; background: radial-gradient(ellipse at 50% 25%, #eaf2ff, #fff 72%); }
+.q-empty-icon { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 12px; margin-bottom: 3px; background: #e8f0ff; color: var(--q-blue); font-size: 18px; }
+.q-idle p, .q-table-empty p { margin: 0; color: var(--q-ink); font-size: 14px; font-weight: 750; }
+.q-idle > span:not(.q-empty-icon), .q-table-empty small { color: var(--q-muted); font-size: 12px; }
+.q-idle .btn { margin-top: 6px; min-height: 40px; }
 
-/* ── Side-by-side: now serving + waiting line ──────────── */
-.q-split{display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.5fr);gap:16px;align-items:start;margin-bottom:16px}
-.q-split>.panel{margin-bottom:0;display:flex;flex-direction:column;min-width:0}
+.q-serving { display: grid; gap: 12px; padding: 14px; }
+.q-ticket { display: grid; justify-items: center; gap: 5px; padding: 12px; border: 1px dashed #98b8ef; border-radius: 11px; background: #eaf2ff; }
+.q-ticket-no, .q-table-ticket { font-family: ui-monospace, Consolas, monospace; color: var(--q-blue); font-weight: 800; font-variant-numeric: tabular-nums; }
+.q-ticket-no { font-size: clamp(26px, 3vw, 42px); line-height: 1; overflow-wrap: anywhere; min-width: 0; }
+.q-ticket-cap { color: var(--q-muted); font-size: 11px; font-weight: 750; }
+.q-who { min-width: 0; text-align: center; }
+.q-who-name { color: var(--q-ink); font-size: 18px; font-weight: 750; overflow-wrap: anywhere; }
+.q-who-meta, .q-when { margin: 4px 0 0; color: var(--q-muted); font-size: 12px; overflow-wrap: anywhere; }
+.q-parent-check { padding: 7px; margin: 8px 0; border-radius: 6px; background: #fff2d5; color: #754406; font-size: 12px; }
+.q-serving-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.q-serving-actions .btn { flex: 1 1 auto; min-height: 40px; }
+.q-console .table-responsive { margin: 0; overflow: auto; }
+.q-waiting .table-responsive { max-height: 52vh; }
+.q-console .table { margin: 0; width: 100%; min-width: 480px; border-collapse: collapse; }
+.q-console .table:has(.q-empty-row) { min-width: 0; }
+.q-console .table thead th { background: #edf3fc; color: #3b5375; border-bottom: 1px solid var(--q-line); font-size: 11px; padding: 9px 12px; white-space: nowrap; }
+.q-waiting .table thead th { position: sticky; top: 0; z-index: 1; }
+.q-console .table tbody td { padding: 8px 12px; border-bottom: 1px solid #e5edf7; color: var(--q-ink); font-size: 13px; vertical-align: middle; }
+.q-console .table tbody tr:last-child td { border-bottom: 0; }
+.q-console .table tbody tr:not(.q-empty-row):hover { background: #f7faff; }
+.q-console .table td small { display: block; margin-top: 3px; color: var(--q-muted); font-size: 11px; line-height: 1.35; }
+.q-console .table .q-id-note { color: #754406; }
+.q-table-name { overflow-wrap: anywhere; }
+.q-table-ticket, .q-wait-time { white-space: nowrap; }
+.q-console .table tbody .q-wait-time { color: var(--q-muted); font-size: 12px; }
+.q-console .table .q-row-action { padding-left: 6px; padding-right: 10px; text-align: right; width: 34px; }
+.q-row-action .action-btn { width: 34px; height: 34px; }
+.q-queue-table .chip, .q-history-table .chip { white-space: nowrap; }
+.q-console .chip.lane-service { background: #e6efff; color: #1c4fae; }
+.q-console .chip.lane-claim { background: #def7ee; color: #126656; }
+.q-console .chip.lane-priority { background: #fff1d7; color: #865008; }
+.q-console .table .q-empty-row td { padding: 0; }
+.q-history-table .q-table-empty { min-height: 98px; }
+.q-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* The waiting table scrolls rather than stretching the page. */
-.q-queue-table{min-width:560px}
-.q-split>.panel>.table-responsive{max-height:60vh;overflow-y:auto;overflow-x:auto}
-.q-split>.panel>.table-responsive thead th{position:sticky;top:0;z-index:2}
+.q-dialog .modal-content { max-width: 520px; color: var(--q-ink); }
+.q-dialog-skip .modal-content { max-width: 420px; }
+.q-dialog .modal-header { background: linear-gradient(110deg, #fff, #ecf3ff); border-bottom: 1px solid var(--q-line); }
+.q-dialog .modal-header h2 { color: var(--q-ink); }
+.q-dialog .modal-header h2 i, .day-note i { color: var(--q-blue); }
+.q-dialog .modal-footer { background: #f7faff; }
+.day-lead, .day-note { margin: 0 0 14px; color: var(--q-muted); font-size: 13px; line-height: 1.5; }
+.day-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.day-check { display: flex; align-items: flex-start; gap: 9px; margin-bottom: 16px; padding: 11px; border: 1px solid var(--q-line); border-radius: 9px; background: #f7faff; cursor: pointer; }
+.day-check input { accent-color: var(--q-blue); }
+.day-check b, .day-check small { display: block; font-size: 13px; }
+.day-check small { margin-top: 3px; color: var(--q-muted); font-size: 12px; }
+.day-rule { padding: 0 0 8px; margin-bottom: 12px; border-bottom: 1px solid var(--q-line); color: var(--q-ink); font-size: 13px; font-weight: 750; }
+.day-note { display: flex; gap: 8px; align-items: center; margin: 0; padding: 9px; background: #eff5ff; border-radius: 8px; }
+.q-confirm-copy { margin: 0 0 8px; font-size: 14px; line-height: 1.55; }
+.q-dialog-skip .day-lead { margin-bottom: 0; }
 
-/* The empty row is built by queue.js with an inline height; override it so
-   it matches the serving panel instead of forcing 60vh. */
-.q-queue-table .empty-state-row td{height:auto!important;padding:0}
-.q-waiting-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-height:260px;padding:34px 20px;text-align:center}
-.q-waiting-empty i{font-size:34px;color:#cbd5e1}
-.q-waiting-empty p{margin:0;font-size:14px;font-weight:600;color:#64748b}
-.q-waiting-empty span{font-size:12.5px;color:#94a3b8;max-width:32ch}
-
-/* ── Now serving: the call board ──────────────────────── */
-.q-serving{display:grid;grid-template-columns:1fr;align-items:center;gap:18px;padding:20px}
-.q-ticket{position:relative;display:grid;place-items:center;padding:20px 10px 18px;border:1px solid #bfdbfe;border-radius:15px;background:linear-gradient(150deg,#eff6ff,#fff 70%)}
-.q-ticket::before{content:"";position:absolute;left:12px;right:12px;top:10px;height:2px;background:repeating-linear-gradient(90deg,#c7d7fe 0 6px,transparent 6px 12px)}
-.q-ticket-no{font:800 clamp(40px,5vw,56px)/1 JetBrains Mono,ui-monospace,monospace;letter-spacing:-.04em;color:#1d4ed8;font-variant-numeric:tabular-nums}
-.q-ticket-cap{margin-top:9px;font-size:9.5px;font-weight:800;letter-spacing:.11em;text-transform:uppercase;color:#64748b}
-.q-who{min-width:0;text-align:center}
-.q-who-name{font-size:23px;font-weight:700;letter-spacing:-.02em;line-height:1.15;color:#0f172a;overflow-wrap:anywhere}
-.q-who-meta{margin:7px 0 0;font-size:12.5px;color:#64748b;overflow-wrap:anywhere}
-.q-when{margin:4px 0 0;font-size:12px;color:#94a3b8}
-.q-window-badge{display:inline-flex;margin-top:11px;padding:5px 11px;border:1px solid #c7d7fe;border-radius:999px;background:#eff6ff;color:#1d4ed8;font-size:11px;font-weight:800;letter-spacing:.04em}
-.q-serving-actions{display:flex;gap:9px;margin-top:16px;flex-wrap:wrap;justify-content:center}
-.q-serving-actions .btn{flex:1 1 auto;min-height:40px;padding:0 18px;font-size:13px}
-.q-idle{display:grid;place-items:center;gap:5px;padding:38px 20px;text-align:center}
-.q-idle i{font-size:30px;color:#cbd5e1}
-.q-idle p{margin:0;font-size:15px;font-weight:600;color:#64748b}
-.q-idle span{font-size:12.5px;color:#94a3b8}
-.q-idle .btn{margin-top:14px;min-height:40px;padding:0 20px;font-size:13px}
-
-/* ── Responsive ───────────────────────────────────────── */
-@media(max-width:1000px){.q-strip{grid-template-columns:repeat(2,minmax(0,1fr))}.q-metric:nth-child(2){border-right:0}.q-metric:nth-child(-n+2){border-bottom:1px solid #e2e8f0}.q-metric::after{display:none}}
-@media(max-width:980px){.q-split{grid-template-columns:1fr}}
-@media(max-width:820px){.q-head{flex-direction:column;align-items:flex-start}.q-head .header-actions{width:100%;justify-content:flex-start}}
-@media(max-width:560px){.q-head{padding:21px 18px}.q-head h1{font-size:25px}.q-head .header-actions{flex-direction:column;align-items:stretch}.q-head .btn{justify-content:center}.q-window{justify-content:center}.q-strip{grid-template-columns:1fr}.q-metric{border-right:0;border-bottom:1px solid #e2e8f0}.q-metric:last-child{border-bottom:0}.q-ticket-no{font-size:44px}.q-who-name{font-size:21px}.q-serving-actions .btn{flex:1 1 100%}}
+@container queue (max-width: 780px) {
+    .q-split { grid-template-columns: 1fr; }
+}
+@container queue (max-width: 620px) {
+    .q-strip, .q-console .win-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .q-metric:nth-child(2) { border-right: 0; }
+    .q-metric { padding: 12px; }
+    .q-console .app-page-heading .btn, .q-openbar .ob-action, .q-idle .btn, .q-serving-actions .btn, .q-window select, .date-nav > * { min-height: 44px; }
+    .q-row-action .action-btn { width: 44px; height: 44px; }
+    .q-console .table:has(.q-empty-row) thead { display: none; }
+}
+@container queue (max-width: 515px) {
+    .q-console .q-queue-table { display: block; min-width: 0; }
+    .q-console .q-queue-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); display: table-header-group; }
+    .q-queue-table tbody { display: block; }
+    .q-queue-table tbody tr { display: grid; grid-template-columns: minmax(58px, auto) minmax(0, 1fr) auto; gap: 6px 9px; padding: 10px 12px; border-bottom: 1px solid var(--q-line); }
+    .q-queue-table tbody tr:last-child { border-bottom: 0; }
+    .q-console .q-queue-table tbody td { padding: 0; border: 0; }
+    .q-queue-table tbody td:nth-child(3) { grid-row: 2; grid-column: 2 / 4; }
+    .q-queue-table tbody td:nth-child(4) { grid-row: 2; grid-column: 1; }
+    .q-console .q-queue-table tbody .q-row-action { grid-row: 1; grid-column: 3; width: auto; }
+    .q-queue-table tbody .q-empty-row { display: block; padding: 0; }
+}
+@media (max-width: 768px) {
+    body[data-page="console"] main.dashboard-main { margin-left: 0 !important; width: 100% !important; max-width: 100% !important; padding: 60px 14px 24px; }
+}
+@media (max-width: 420px) { .day-grid { grid-template-columns: 1fr; } }
 </style>
 <main class="dashboard-main">
+<div class="dashboard-container q-console">
 <?php include '../includes/page-header.php'; ?>
-<div class="dashboard-container">
 
-<!-- Open / closed state. This is the single most consequential fact on
-     the page — once it is shut nobody gets a number — so it is a banner
-     above everything rather than a field inside the settings modal. -->
-<div class="q-openbar" id="openBar">
-    <span class="ob-dot"></span>
-    <span class="ob-text" id="openBarText">Open</span>
-    <span class="ob-sub" id="openBarSub"></span>
-    <button type="button" class="btn btn-sm btn-danger ob-action" id="btnCutOff"><i class="fas fa-lock"></i> Cut off now</button>
+<div class="q-openbar is-loading" id="openBar">
+    <div class="ob-status" role="status">
+        <span class="ob-dot" aria-hidden="true"></span>
+        <strong class="ob-text" id="openBarText">Checking ticket intake</strong>
+        <span class="ob-sub" id="openBarSub"></span>
+    </div>
+    <button type="button" class="btn btn-sm btn-danger ob-action" id="btnCutOff" style="display:none;"><i class="fas fa-lock"></i> Cut off now</button>
     <button type="button" class="btn btn-sm btn-success ob-action" id="btnReopen" style="display:none;"><i class="fas fa-unlock"></i> Reopen</button>
 </div>
 
 <!-- Counts -->
 <div class="q-strip">
     <div class="q-metric is-waiting">
+        <span class="q-metric-icon" aria-hidden="true"><i class="fas fa-hourglass-half"></i></span>
         <div class="q-label">Waiting</div>
         <div class="q-value" id="stat-waiting">0</div>
     </div>
     <div class="q-metric is-serving">
+        <span class="q-metric-icon" aria-hidden="true"><i class="fas fa-bullhorn"></i></span>
         <div class="q-label">Now serving</div>
         <div class="q-value" id="stat-serving">0</div>
     </div>
     <div class="q-metric is-done">
+        <span class="q-metric-icon" aria-hidden="true"><i class="fas fa-circle-check"></i></span>
         <div class="q-label">Completed today</div>
         <div class="q-value" id="stat-completed">0</div>
     </div>
     <div class="q-metric is-noshow">
+        <span class="q-metric-icon" aria-hidden="true"><i class="fas fa-user-slash"></i></span>
         <div class="q-label">No-shows</div>
         <div class="q-value" id="stat-no_show">0</div>
     </div>
 </div>
 
 <!-- All windows at a glance -->
-<div class="win-strip" id="winStrip"></div>
+<section class="q-windows panel" aria-labelledby="queueWindowsTitle">
+    <div class="panel-toolbar">
+        <h2 class="panel-title" id="queueWindowsTitle"><i class="fas fa-table-columns" aria-hidden="true"></i> Service windows</h2>
+    </div>
+    <div class="win-strip" id="winStrip"></div>
+</section>
 
 <!-- Serving + waiting, side by side -->
 <div class="q-split">
@@ -225,11 +327,22 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 <!-- Now serving -->
 <div class="panel" id="nowServingBody">
     <div class="panel-toolbar">
-        <div class="panel-title"><i class="fas fa-bullhorn"></i> Now Serving <span class="q-kicker-inline" id="nsWinLabel"></span></div>
+        <h2 class="panel-title"><i class="fas fa-bullhorn" aria-hidden="true"></i> Now serving</h2>
+        <span class="q-window-badge" id="nsWinLabel"></span>
+    </div>
+
+    <div class="q-window">
+        <label for="windowSelect">Working window</label>
+        <select id="windowSelect">
+            <option value="1">1 &middot; Service &middot; Priority</option>
+            <option value="2">2 &middot; Service &middot; Student</option>
+            <option value="3">3 &middot; Claim &middot; Priority</option>
+            <option value="4">4 &middot; Claim &middot; Student</option>
+        </select>
     </div>
 
     <div id="nsEmpty" class="q-idle">
-        <i class="fas fa-circle-notch"></i>
+        <span class="q-empty-icon" aria-hidden="true"><i class="fas fa-bullhorn"></i></span>
         <p>No one at the window</p>
         <span>Call the next ticket to start serving</span>
         <button class="btn btn-primary" id="btnCallNext"><i class="fas fa-forward"></i> Call Next</button>
@@ -244,8 +357,8 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
             <div class="q-who">
                 <div class="q-who-name" id="nsName">&mdash;</div>
                 <div class="q-who-meta">ID <span id="nsNumber2">&mdash;</span> &middot; <span id="nsCourse">&mdash;</span></div>
-                <div class="q-when">Called <span id="nsElapsed">&mdash;</span> ago</div>
-                <div style="display:none;"><span class="q-window-badge" id="nsWindow">Window 1</span></div>
+                <div class="q-when" id="nsElapsed"></div>
+                <p class="q-parent-check" id="nsParentCheck" hidden><i class="fas fa-id-card" aria-hidden="true"></i> Ask for the parent or guardian’s valid ID.</p>
                 <div class="q-serving-actions">
                     <button class="btn btn-success" id="nsComplete"><i class="fas fa-check"></i> Complete</button>
                     <button class="btn btn-danger" id="nsSkip"><i class="fas fa-forward"></i> Skip</button>
@@ -256,17 +369,17 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 </div>
 
 <!-- Waiting line -->
-<div class="panel">
+<div class="panel q-waiting">
     <div class="panel-toolbar">
-        <div class="panel-title"><i class="fas fa-list-ol"></i> Waiting Line</div>
+        <h2 class="panel-title" id="waitingTitle"><i class="fas fa-list-ol" aria-hidden="true"></i> Waiting line</h2>
     </div>
-    <div class="table-responsive" style="overflow-x:auto;">
+    <div class="table-responsive" role="region" aria-labelledby="waitingTitle" tabindex="0">
     <table class="table q-queue-table">
         <thead><tr>
-            <th>#</th><th>Number</th><th>Student</th><th>Lane</th><th>ID No.</th><th>Course</th><th>Joined</th><th style="text-align:center;">Action</th>
+            <th scope="col">Ticket</th><th scope="col">Student</th><th scope="col">Lane</th><th scope="col">Wait</th><th scope="col" class="q-row-action"><span class="q-sr-only">Action</span></th>
         </tr></thead>
         <tbody id="waitingBody">
-            <tr class="empty-state-row"><td colspan="8"><div class="q-waiting-empty"><i class="fas fa-people-group"></i><p>No students waiting</p><span>Tickets appear here when students tap at the kiosk</span></div></td></tr>
+            <tr class="q-empty-row"><td colspan="5"><div class="q-table-empty"><p>Loading waiting tickets…</p></div></td></tr>
         </tbody>
     </table>
     </div>
@@ -277,7 +390,7 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 <!-- HISTORY -->
 <div class="panel">
     <div class="panel-toolbar">
-        <div class="panel-title"><i class="fas fa-clock-rotate-left"></i> History</div>
+        <h2 class="panel-title" id="queueHistoryTitle"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i> Ticket history</h2>
         <div class="date-nav">
             <button type="button" class="dn-btn" id="histPrev" title="Previous day" aria-label="Previous day"><i class="fas fa-chevron-left"></i></button>
             <input type="date" id="histDate" class="dn-input" aria-label="History date">
@@ -285,11 +398,11 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
             <button type="button" class="dn-today" id="histToday">Today</button>
         </div>
     </div>
-    <div class="table-responsive" style="overflow-x:auto;">
-    <table class="table">
+    <div class="table-responsive" role="region" aria-labelledby="queueHistoryTitle" tabindex="0">
+    <table class="table q-history-table">
         <thead><tr><th>Number</th><th>Student</th><th>Lane</th><th>Status</th><th>Served At</th></tr></thead>
         <tbody id="completedBody">
-            <tr><td colspan="5" class="empty-state"><i class="fas fa-inbox"></i><p>Nothing served yet today</p></td></tr>
+            <tr class="q-empty-row"><td colspan="5"><div class="q-table-empty"><p>Loading history…</p></div></td></tr>
         </tbody>
     </table>
     </div>
@@ -299,14 +412,14 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 </main>
 
 <!-- Queue settings: opening hours + daily tap caps -->
-<div class="modal-overlay" id="dayModal">
-    <div class="modal-content" style="max-width:520px;">
+<div class="modal-overlay q-dialog" id="dayModal">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="dayTitle">
         <div class="modal-header">
-            <h2><i class="fas fa-sliders"></i> Queue settings</h2>
-            <button class="modal-close" onclick="window.queueCloseDay()"><i class="fas fa-times"></i></button>
+            <h2 id="dayTitle"><i class="fas fa-sliders" aria-hidden="true"></i> Queue settings</h2>
+            <button type="button" class="modal-close" aria-label="Close queue settings" onclick="window.queueCloseDay()"><i class="fas fa-times"></i></button>
         </div>
         <div class="modal-body">
-            <p class="day-lead">Applies to today only. Tomorrow starts fresh with these same hours.</p>
+            <p class="day-lead">Set when the kiosk issues tickets and how many it can issue each day.</p>
 
             <div class="day-grid">
                 <div class="form-group">
@@ -331,15 +444,12 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 
             <div class="day-grid">
                 <div class="form-group">
-                    <label for="dayMaxDaily">Numbers for the whole day</label>
+                    <label for="dayMaxDaily">Maximum tickets per day</label>
                     <input type="number" id="dayMaxDaily" class="form-control" min="0" step="1" value="0" placeholder="0 = unlimited">
-                    <small class="form-text" id="dayIssuedNote">&nbsp;</small>
+                    <small class="form-text">Enter 0 for unlimited tickets.</small>
                 </div>
             </div>
-            <p class="day-note">
-                How many numbers the counter can issue in one day, all students together.
-                When this is reached the kiosk stops issuing numbers to everyone until tomorrow.
-            </p>
+            <p class="day-note"><i class="fas fa-circle-info" aria-hidden="true"></i> <span id="dayIssuedNote"></span></p>
         </div>
         <div class="modal-footer">
             <button class="btn btn-light" onclick="window.queueCloseDay()">Cancel</button>
@@ -349,11 +459,11 @@ body[data-page="console"] td.empty-state{display:table-cell;height:300px;padding
 </div>
 
 <!-- Skip Confirm Modal -->
-<div class="modal-overlay" id="skipModal">
-    <div class="modal-content" style="max-width:420px;"><div class="modal-header"><h2><i class="fas fa-forward"></i> Skip Ticket</h2><button class="modal-close" onclick="window.queueCloseSkip()"><i class="fas fa-times"></i></button></div>
+<div class="modal-overlay q-dialog q-dialog-skip" id="skipModal">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="skipTitle"><div class="modal-header"><h2 id="skipTitle"><i class="fas fa-forward" aria-hidden="true"></i> Skip ticket</h2><button type="button" class="modal-close" aria-label="Close skip confirmation" onclick="window.queueCloseSkip()"><i class="fas fa-times"></i></button></div>
     <div class="modal-body">
-        <p style="font-size:14px;color:#64748b;margin:0 0 14px;" id="skipMsg">Mark <strong id="skipName">—</strong> as no-show and call the next ticket?</p>
-        <p style="font-size:12px;color:#94a3b8;margin:0;">Use this when the student is not present or failed to comply within 5 minutes.</p>
+        <p class="q-confirm-copy" id="skipMsg">Mark <strong id="skipName">—</strong> as no-show and call the next ticket?</p>
+        <p class="day-lead">Use this when the student is not present or failed to comply within 5 minutes.</p>
     </div>
     <div class="modal-footer">
         <button class="btn btn-light" id="skipCancel">Cancel</button>

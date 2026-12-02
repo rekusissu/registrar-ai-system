@@ -213,6 +213,13 @@ if ($USER_ROLE === 'student') {
             <span class="sidebar-text">Status Tracker</span>
         </a>
 
+        <?php if (in_array($USER_ROLE, ['super_admin', 'registrar_admin'], true)): ?>
+        <a href="<?= $APP_ROOT ?>registrar/health-record-log.php" class="sidebar-item <?= $ACTIVE_NAV === 'health' ? 'active' : '' ?>" <?= $ACTIVE_NAV === 'health' ? 'aria-current="page"' : '' ?>>
+            <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
+            <span class="sidebar-text">Health Record Log</span>
+        </a>
+        <?php endif; ?>
+
         <a href="<?= $APP_ROOT ?>registrar/academic-history.php" class="sidebar-item <?= $ACTIVE_NAV === 'academic' ? 'active' : '' ?>">
             <i class="fa-solid fa-school"></i>
             <span class="sidebar-text">Academic History</span>
@@ -251,6 +258,7 @@ if ($USER_ROLE === 'student') {
         <?php endif; ?>
 
         <?php if (in_array($USER_ROLE, ['super_admin','registrar_admin'], true)): ?>
+
         <a href="<?= $APP_ROOT ?>registrar/program-assignments.php" class="sidebar-item <?= $ACTIVE_NAV === 'program-assignments' ? 'active' : '' ?>" <?= $ACTIVE_NAV === 'program-assignments' ? 'aria-current="page"' : '' ?>><i class="fa-solid fa-user-check"></i><span class="sidebar-text">Program Assignments</span></a>
         <?php if ($USER_ROLE === 'registrar_admin'): ?>
         <a href="<?= $APP_ROOT ?>registrar/audit-logs.php" class="sidebar-item"><i class="fa-solid fa-file-shield"></i><span class="sidebar-text">Registrar Activity</span></a>
@@ -268,10 +276,6 @@ if ($USER_ROLE === 'student') {
         <a href="<?= $APP_ROOT ?>registrar/users.php" class="sidebar-item <?= $ACTIVE_NAV === 'users' ? 'active' : '' ?>">
             <i class="fa-solid fa-user-gear"></i>
             <span class="sidebar-text">Users</span>
-        </a>
-        <a href="<?= $APP_ROOT ?>registrar/camera-preview.php" class="sidebar-item <?= $ACTIVE_NAV === 'camera-preview' ? 'active' : '' ?>">
-            <i class="fa-solid fa-video"></i>
-            <span class="sidebar-text">Camera Preview</span>
         </a>
         <a href="<?= $APP_ROOT ?>registrar/smtp-status.php" class="sidebar-item <?= $ACTIVE_NAV === 'smtp' ? 'active' : '' ?>">
             <i class="fa-solid fa-envelope-circle-check"></i>
@@ -316,11 +320,11 @@ if ($USER_ROLE === 'student') {
 <link rel="stylesheet" href="<?= $APP_ROOT ?>css/notifications.css?v=<?= filemtime(__DIR__.'/../css/notifications.css') ?>">
 <div id="notifModal" class="notification-overlay" hidden>
 <section class="notification-panel" role="dialog" aria-modal="true" aria-labelledby="notifHeading" tabindex="-1">
-<header class="notification-header"><div><span class="notification-eyebrow">ACTIVITY CENTER</span><h2 id="notifHeading">Notifications <span id="notifCount">0</span></h2></div><button type="button" id="notifClose" aria-label="Close notifications">&#215;</button></header>
-<p class="notification-description">Your records, requests, and account activity.</p>
+<header class="notification-header"><div><span class="notification-eyebrow"><?= $USER_ROLE === 'student' ? 'ACTIVITY CENTER' : 'ATTENTION CENTER' ?></span><h2 id="notifHeading">Notifications <span id="notifCount">0</span></h2></div><button type="button" id="notifClose" aria-label="Close notifications">&#215;</button></header>
+<p class="notification-description"><?= $USER_ROLE === 'student' ? 'Updates about your requests and records.' : 'Requests and incidents that need follow-up.' ?></p>
 <nav class="notification-toolbar" aria-label="Notification filters"><div><button type="button" data-notif-filter="all" aria-pressed="true">All</button><button type="button" data-notif-filter="unread" aria-pressed="false">Unread</button></div><button type="button" id="notifRefresh" aria-label="Refresh notifications"><i class="fa-solid fa-rotate" aria-hidden="true"></i></button></nav>
 <p id="notifStatus" role="status"></p><div id="notifList" aria-label="Recent notifications"></div>
-<footer class="notification-footer"><span>Showing latest 50 updates</span><button type="button" id="notifMarkRead">Mark all as read</button></footer>
+<footer class="notification-footer"><span><?= $USER_ROLE === 'student' ? 'Showing latest 50 updates' : 'Showing up to 50 alerts' ?></span><button type="button" id="notifMarkRead">Mark all as read</button></footer>
 </section></div>
 <script src="<?= $APP_ROOT ?>js/notifications.js?v=<?= filemtime(__DIR__.'/../js/notifications.js') ?>" defer data-feed="<?= $APP_ROOT ?>api/<?= $USER_ROLE === 'student' ? 'student-notifications.php' : 'notifications.php' ?>"></script>
 

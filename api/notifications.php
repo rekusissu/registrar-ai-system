@@ -1,7 +1,8 @@
 <?php
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') define('SESSION_BACKGROUND_POLL', true);
 // ============================================================
 //  API/NOTIFICATIONS.PHP
-//  Staff notification bell, fed from the audit_logs trail.
+//  Staff notification bell for actionable events.
 //
 //  Read state is a per-user cursor (staff_notification_reads)
 //  holding the highest audit_logs.id that user has already seen.
@@ -28,19 +29,51 @@ if (!isLoggedIn()) {
     exit;
 }
 
-// The audit trail is staff-only. Students have their own scoped
-// endpoint (student-notifications.php); letting them reach this one
-// would expose every user's activity to the whole school portal.
-if (getCurrentUserRole() === 'student') {
+$role = getCurrentUserRole();
+if (!in_array($role, ['super_admin', 'registrar_admin', 'staff', 'acad_officer', 'department_head'], true)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Forbidden.']);
     exit;
 }
 
-$db     = Database::getInstance();
+$db = Database::getInstance();
 $userId = (int) getCurrentUserId();
-// Audit activity is private except for administrators responsible for oversight.
-$feedWhere = in_array(getCurrentUserRole(), ['super_admin','registrar_admin'], true) ? '1=1' : 'user_id = ' . $userId;
+$pdo = $db->getConnection();
+
+/*
+ * Match audit events to actionable records in the caller's program scope.
+ * Only matching IDs and predefined labels leave this endpoint.
+ */
+$alerts = [];
+if (in_array($role, ['super_admin', 'registrar_admin', 'staff'], true)) {
+    $alerts = [
+        'document_request_submit' => [
+            'document_requests', 'Document request needs review', 'Check the submitted requirements.',
+            'fa-file-lines', 'registrar/documents.php',
+            "SELECT id FROM document_requests WHERE document_status IN ('Filed','Pending_Clearance') AND requirements_reviewed_at IS NULL",
+        ],
+        'document_receipt_upload' => [
+            'document_requests', 'Payment receipt needs review', 'Verify the uploaded receipt.',
+            'fa-receipt', 'registrar/documents.php',
+            "SELECT id FROM document_requests WHERE document_status='Awaiting_Payment'
+                AND payment_receipt_uploaded_at IS NOT NULL AND payment_receipt_verified_at IS NULL AND payment_receipt_waived_at IS NULL",
+        ],
+        'submitted contact change request' => [
+            'contact_change_requests', 'Contact change needs review', 'Check the requested update.',
+            'fa-address-book', 'registrar/guardians.php',
+            "SELECT id FROM contact_change_requests WHERE status='pending'",
+        ],
+    ];
+}
+
+$conditions = [];
+foreach ($alerts as $action => [$table, $title, $message, $icon, $url, $targetQuery]) {
+    $scopedTargets = ProgramDataScope::rewrite($pdo, $targetQuery, []);
+    $conditions[] = '(a.action=' . $pdo->quote($action) . ' AND a.table_name=' . $pdo->quote($table)
+        . ' AND a.record_id IN (' . $scopedTargets . '))';
+}
+$feedWhere = $conditions ? implode(' OR ', $conditions) : '1=0';
+$latestAlerts = "SELECT MAX(a.id) AS id FROM audit_logs a WHERE ($feedWhere) GROUP BY a.action, a.record_id";
 
 /** Highest audit_logs.id this user has already acknowledged. */
 function readCursor($db, int $userId): int {
@@ -130,7 +163,7 @@ try {
                 $db->query("ALTER TABLE `staff_notification_reads` DROP FOREIGN KEY `fk_snr_user`");
             }
 
-            $maxId = (int) $db->fetchColumn("SELECT COALESCE(MAX(id), 0) FROM audit_logs WHERE {$feedWhere}");
+            $maxId = (int) $pdo->query("SELECT COALESCE(MAX(id),0) FROM ($latestAlerts) pending")->fetchColumn();
             if (isset($_POST['through_id'])) {
                 $through = filter_var($_POST['through_id'], FILTER_VALIDATE_INT, ['options'=>['min_range'=>0]]);
                 if ($through === false) { http_response_code(422); echo json_encode(['success'=>false,'message'=>'Invalid notification boundary.']); exit; }
@@ -154,83 +187,36 @@ try {
     }
 
     $cursor = readCursor($db, $userId);
-
-    // ── UNREAD COUNT ONLY ──
+    $count = $pdo->prepare("SELECT COUNT(*) FROM ($latestAlerts) pending WHERE pending.id>?");
+    $count->execute([$cursor]);
+    $unread = (int) $count->fetchColumn();
     if (!empty($_GET['unread'])) {
-        $cnt = (int) $db->fetchColumn(
-            "SELECT COUNT(*) FROM audit_logs WHERE {$feedWhere} AND id > ?",
-            [$cursor]
-        );
-        echo json_encode(['success' => true, 'unread' => $cnt]);
+        echo json_encode(['success' => true, 'unread' => $unread]);
         exit;
     }
 
-    // ── FEED ──
-    $logs = $db->fetchAll(
-        "SELECT id, action, table_name, created_at FROM audit_logs WHERE {$feedWhere} ORDER BY id DESC LIMIT 50"
-    );
-
-    // Unread is counted over the whole table, not inside the 20-row window
-    // above. Counting the window capped the badge at 20, while ?unread=1 -
-    // which the bell polls - counted every row past the cursor, so the two
-    // disagreed as soon as a user had more than 20 unseen entries. The
-    // student feed already counts this way; this one had not caught up.
-    $unread = (int) $db->fetchColumn(
-        "SELECT COUNT(*) FROM audit_logs WHERE {$feedWhere} AND id > ?",
-        [$cursor]
-    );
-
+    $logs = $pdo->query("SELECT a.id,a.action,a.record_id,a.created_at FROM ($latestAlerts) pending
+        JOIN audit_logs a ON a.id=pending.id ORDER BY a.id DESC LIMIT 50")->fetchAll(PDO::FETCH_ASSOC);
     $notifications = [];
-
     foreach ($logs as $log) {
-        $icon = 'fa-circle-info';
-        $action = strtolower($log['action']);
-
-        if (strpos($action, 'insert') !== false || strpos($action, 'create') !== false || strpos($action, 'add') !== false) {
-            $icon = 'fa-plus-circle';
-        } elseif (strpos($action, 'update') !== false || strpos($action, 'edit') !== false) {
-            $icon = 'fa-pen';
-        } elseif (strpos($action, 'delete') !== false || strpos($action, 'archive') !== false) {
-            $icon = 'fa-trash-alt';
-        } elseif (strpos($action, 'login') !== false) {
-            $icon = 'fa-right-to-bracket';
-        } elseif (strpos($action, 'assign') !== false) {
-            $icon = 'fa-credit-card';
-        }
-
-        $table = $log['table_name'] ?? '';
-        $tableLabel = '';
-        if ($table === 'students') $tableLabel = 'Student';
-        elseif ($table === 'rfid_cards') $tableLabel = 'RFID Card';
-        elseif ($table === 'users') $tableLabel = 'User';
-        elseif ($table === 'guardians') $tableLabel = 'Guardian';
-        elseif ($table === 'documents') $tableLabel = 'Document';
-        else $tableLabel = ucfirst(str_replace('_', ' ', $table));
-
-        $time = $log['created_at'];
-        $timeAgo = '';
-        if ($time) {
-            $diff = time() - strtotime($time);
-            if ($diff < 60) $timeAgo = 'Just now';
-            elseif ($diff < 3600) $timeAgo = floor($diff / 60) . 'm ago';
-            elseif ($diff < 86400) $timeAgo = floor($diff / 3600) . 'h ago';
-            else $timeAgo = date('M d', strtotime($time));
-        }
-
-        $isUnread = (int) $log['id'] > $cursor;
-
+        [, $title, $message, $icon, $url] = $alerts[$log['action']];
+        $when = strtotime($log['created_at']);
+        $age = max(0, time() - $when);
+        $timeAgo = $age < 60 ? 'Just now' : ($age < 3600 ? intdiv($age, 60) . 'm ago'
+            : ($age < 86400 ? intdiv($age, 3600) . 'h ago' : date('M d', $when)));
+        if (str_ends_with($url, '=')) $url .= (int) $log['record_id'];
         $notifications[] = [
-            'id'      => (int) $log['id'],
-            'title'   => $tableLabel ? $tableLabel . ' ' . $log['action'] : $log['action'],
-            'message' => $tableLabel ? $tableLabel . ' record ' . $log['action'] : $log['action'],
-            'time'    => $timeAgo,
-            'unread'  => $isUnread,
-            'icon'    => $icon
+            'id' => (int) $log['id'],
+            'title' => $title,
+            'message' => $message,
+            'time' => $timeAgo,
+            'unread' => (int) $log['id'] > $cursor,
+            'icon' => $icon,
+            'url' => app_url($url),
         ];
     }
-
-    echo json_encode(['success' => true, 'data' => $notifications, 'unread' => $unread, 'through_id' => (int)($logs[0]['id'] ?? 0)]);
-
+    echo json_encode(['success' => true, 'data' => $notifications, 'unread' => $unread,
+        'through_id' => (int) ($logs[0]['id'] ?? 0)]);
 } catch (Throwable $e) {
     error_log('[notifications] ' . $e->getMessage());
     echo json_encode(['success' => false, 'message' => 'Error.']);
