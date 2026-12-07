@@ -117,3 +117,5 @@ body{min-height:100vh;min-height:100dvh;padding:48px 24px 28px;display:flex;flex
  .form-help{margin-top:24px;padding-top:16px}
  .page-footer{font-size:13px}.page-footer p{margin-bottom:4px}
 }
+.login-setup-links { flex-wrap: wrap; justify-content: center; gap: 0 18px; }
+.login-setup-links a { display: inline-flex; align-items: center; }

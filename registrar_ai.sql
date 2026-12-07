@@ -1,7 +1,9 @@
--- BCP Registrar: consolidated deployment database, 2026-11-27.
--- FRESH INSTALL / REPLACE ONLY: drops and recreates the listed application tables.
+-- BCP Registrar: consolidated deployment database, 2026-12-07.
+-- FRESH INSTALL ONLY: use an empty database. This file drops core application tables.
 -- Existing hosted records: apply the relevant additive migrations in migrations/.
 -- Health Record Log upgrades: apply migrations/student_health_log.sql, then migrations/student_health_workflow.sql.
+-- Guardian upgrades: apply migrations/guardian_contact_attempts.sql, migrations/guardian_portal.sql,
+-- then migrations/guardian_dashboard.sql to add account, call, notice and sharing storage.
 -- For installations older than November 13, apply migrations/deployment_upgrade_20261113.sql first.
 -- Keeps only the requested owner account as super_admin; its existing password hash is preserved.
 -- Includes document catalog, departments and requirement definitions. No demo users/students,
@@ -1093,6 +1095,119 @@ CREATE TABLE IF NOT EXISTS student_health_workflow (
     verified_date DATE NULL,
     next_action ENUM('await_clinic','verify_notice','notify_student','confirm_accommodation') NULL,
     FOREIGN KEY (entry_id) REFERENCES student_health_log(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_accounts (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    email VARCHAR(100) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NULL,
+    invite_hash CHAR(64) NULL UNIQUE,
+    invite_until DATETIME NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_links (
+    guardian_id INT NOT NULL PRIMARY KEY,
+    account_id INT NOT NULL,
+    granted_by INT NULL,
+    granted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES guardian_portal_accounts(id) ON DELETE CASCADE,
+    FOREIGN KEY (granted_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_gate_scans (
+    scan_id INT NOT NULL PRIMARY KEY,
+    reader_id INT NULL,
+    FOREIGN KEY (scan_id) REFERENCES rfid_scan_logs(id) ON DELETE CASCADE,
+    FOREIGN KEY (reader_id) REFERENCES card_readers(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_calls (
+    id CHAR(32) NOT NULL PRIMARY KEY,
+    student_id INT NOT NULL,
+    guardian_id INT NOT NULL,
+    account_id INT NOT NULL,
+    staff_id INT NOT NULL,
+    mode ENUM('voice','video') NOT NULL,
+    state ENUM('ringing','connecting','connected','declined','missed','ended','failed') NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    accepted_at DATETIME NULL,
+    connected_at DATETIME NULL,
+    finished_at DATETIME NULL,
+    INDEX idx_gc_guardian (account_id,state,created_at),
+    INDEX idx_gc_staff (staff_id,state,created_at),
+    INDEX idx_gc_student_history (account_id,student_id,created_at,id),
+    FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES guardian_portal_accounts(id) ON DELETE CASCADE,
+    FOREIGN KEY (staff_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_call_signals (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    call_id CHAR(32) NOT NULL,
+    sender ENUM('staff','guardian') NOT NULL,
+    kind ENUM('offer','answer','ice') NOT NULL,
+    payload TEXT NOT NULL,
+    INDEX idx_gcs_call (call_id,id),
+    FOREIGN KEY (call_id) REFERENCES guardian_calls(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_sessions (
+    token_hash CHAR(64) NOT NULL PRIMARY KEY,
+    account_id INT NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX idx_gps_account (account_id,expires_at),
+    FOREIGN KEY (account_id) REFERENCES guardian_portal_accounts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_devices (
+    token VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    account_id INT NOT NULL,
+    session_hash CHAR(64) NOT NULL,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_gpd_account (account_id,updated_at),
+    FOREIGN KEY (account_id) REFERENCES guardian_portal_accounts(id) ON DELETE CASCADE,
+    FOREIGN KEY (session_hash) REFERENCES guardian_portal_sessions(token_hash) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_shares (
+    guardian_id INT NOT NULL PRIMARY KEY,
+    share_grades TINYINT(1) NOT NULL DEFAULT 0,
+    share_balance TINYINT(1) NOT NULL DEFAULT 0,
+    FOREIGN KEY (guardian_id) REFERENCES guardian_portal_links(guardian_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_events (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    title VARCHAR(120) NOT NULL,
+    starts_at DATETIME NOT NULL,
+    venue VARCHAR(120) NULL,
+    details VARCHAR(500) NULL,
+    is_published TINYINT(1) NOT NULL DEFAULT 1,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_gpe_published (is_published,starts_at,id),
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_document_shares (
+    guardian_id INT NOT NULL PRIMARY KEY,
+    account_id INT NOT NULL,
+    FOREIGN KEY (guardian_id) REFERENCES guardian_portal_links(guardian_id) ON DELETE CASCADE,
+    FOREIGN KEY (account_id) REFERENCES guardian_portal_accounts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+
+CREATE TABLE IF NOT EXISTS guardian_portal_notices (
+    id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    student_id INT NULL,
+    title VARCHAR(120) NOT NULL,
+    message VARCHAR(1000) NOT NULL,
+    is_published TINYINT(1) NOT NULL DEFAULT 1,
+    created_by INT NULL,
+    created_at DATETIME NOT NULL,
+    INDEX idx_gpn_scope (student_id,is_published,created_at,id),
+    FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE,
+    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 
 SET FOREIGN_KEY_CHECKS=@bundle_old_fk;

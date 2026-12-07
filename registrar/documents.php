@@ -791,12 +791,6 @@ body[data-page="documents"] .dq-empty span{font-size:12.5px;color:#94a3b8}
    instead: header and footer pinned, only the body scrolls. */
 #newRequestModal{align-items:flex-start}
 #newRequestModal .modal-content{display:flex;flex-direction:column;max-width:600px;max-height:calc(100vh - 40px);padding:0;border-radius:18px;border:1px solid #dbeafe;box-shadow:0 24px 60px rgba(15,23,42,.22);overflow:hidden}
-#newRequestModal .modal-header{flex:0 0 auto;display:flex;align-items:center;gap:13px;padding:18px 22px;background:linear-gradient(120deg,#eff6ff,#fff 70%);border-bottom:1px solid #dbeafe;margin-bottom:0}
-#newRequestModal .modal-header .nq-mark{display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;border-radius:11px;background:linear-gradient(140deg,#2563eb,#1d4ed8);color:#fff;font-size:15px;box-shadow:0 6px 16px rgba(37,99,235,.28)}
-#newRequestModal .modal-header h3{margin:0;font-size:17px;font-weight:700;letter-spacing:-.02em;color:#172554}
-#newRequestModal .modal-header p{margin:2px 0 0;font-size:12px;color:#64748b}
-#newRequestModal .modal-header .modal-close{margin-left:auto;background:transparent;border:1px solid #dbeafe;color:#64748b;width:32px;height:32px;border-radius:9px;display:grid;place-items:center;cursor:pointer;transition:background .15s ease,color .15s ease}
-#newRequestModal .modal-header .modal-close:hover{background:#e0e7ff;color:#1d4ed8}
 #newRequestModal .modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 22px;margin-bottom:0;background:#fff}
 
 /* ?? The steps ???????????????????????????????????????????????????
@@ -849,7 +843,6 @@ body[data-page="documents"] .dq-empty span{font-size:12.5px;color:#94a3b8}
    The preview is a full document, so the shell is sized like a sheet
    of paper and scrolls internally instead of the page scrolling. */
 #docPreviewShell{max-width:960px;height:min(88vh,1180px);padding:0;border-radius:18px;border:1px solid #dbeafe;box-shadow:0 24px 60px rgba(15,23,42,.22);overflow:hidden;display:flex;flex-direction:column}
-#docPreviewShell .modal-header{padding:16px 20px;flex:0 0 auto}
 #docPreviewShell .modal-footer{padding:12px 20px;flex:0 0 auto}
 #docPreviewBody{padding:0;flex:1 1 auto;overflow:auto;background:#e2e8f0;min-height:0}
 /* The sheet is centred on a grey mat, not stretched to fill the dialog.
@@ -1018,7 +1011,7 @@ tr.is-blocked:hover{background:#fffbeb}
 @media(max-width:600px){.dq-head{padding:21px 18px}.dq-head h1{font-size:25px}.dq-head .header-actions{flex-direction:column;align-items:stretch}.dq-head .btn{justify-content:center}.dq-strip{grid-template-columns:1fr}.dq-metric{border-right:0;border-bottom:1px solid #e2e8f0}.dq-metric:last-child{border-bottom:0}.dq-search,.dq-filters select{width:100%}.dq-range{width:100%}.dq-range input[type="date"]{flex:1 1 0;width:auto}}
 @media(prefers-reduced-motion:reduce){.row-actions .btn{transition:none}}
 </style>
-<link rel="stylesheet" href="../css/document-reference.css?v=20261121-upload3">
+<link rel="stylesheet" href="../css/document-reference.css?v=<?= filemtime(__DIR__ . '/../css/document-reference.css') ?>">
 
 
 <main class="dashboard-main">
@@ -1307,11 +1300,11 @@ tr.is-blocked:hover{background:#fffbeb}
 </div>
 </main>
 
-<div class="modal-overlay" id="requestViewModal" role="dialog" aria-modal="true" aria-labelledby="requestViewTitle"><div class="modal-content"><div class="modal-header"><div><span class="rv-kicker">REGISTRAR DESK</span><h3 id="requestViewTitle">Document request</h3></div><button type="button" class="modal-close" aria-label="Close request details" onclick="closeRequestView()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div id="requestViewBody" class="modal-body"></div></div></div>
+<div class="modal-overlay" id="requestViewModal" role="dialog" aria-modal="true" aria-labelledby="requestViewTitle"><div class="modal-content"><div class="modal-header"><span class="dr-modal-icon"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></span><div class="dr-modal-title"><h3 id="requestViewTitle">Document request</h3></div><button type="button" class="modal-close" aria-label="Close request details" onclick="closeRequestView()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div id="requestViewBody" class="modal-body"></div></div></div>
 <!-- --- NEW REQUEST MODAL --------------------------------------- -->
 <div class="modal-overlay" id="newRequestModal" role="dialog" aria-modal="true" aria-labelledby="nrWizardTitle">
  <div class="modal-content">
-  <div class="modal-header"><div class="nq-mark"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i></div><div><h3 id="nrWizardTitle">New document request</h3><p>A guided intake for the registrar counter.</p></div><button type="button" class="modal-close" onclick="closeModal('newRequestModal')" aria-label="Close new request"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
+  <div class="modal-header"><span class="dr-modal-icon"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i></span><div class="dr-modal-title"><h3 id="nrWizardTitle">New document request</h3><p>A guided intake for the registrar counter.</p></div><button type="button" class="modal-close" onclick="closeModal('newRequestModal')" aria-label="Close new request"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
   <form id="newRequestForm" onsubmit="submitNewRequest(event)" novalidate>
    <nav class="nr-progress" aria-label="Request intake progress"><ol><li data-nr-nav="0"><b>1</b><span>Student</span></li><li data-nr-nav="1"><b>2</b><span>Document</span></li><li data-nr-nav="2"><b>3</b><span>Details</span></li><li data-nr-nav="3"><b>4</b><span>Review</span></li></ol></nav>
    <div class="modal-body">
@@ -1374,11 +1367,12 @@ tr.is-blocked:hover{background:#fffbeb}
 </div>
 
 <!-- --- SIGN & MARK READY MODAL --------------------------------- -->
-<div class="modal-overlay" id="approveReleaseModal">
+<div class="modal-overlay" id="approveReleaseModal" aria-labelledby="approveReleaseTitle">
     <div class="modal-content" style="max-width:420px;">
         <div class="modal-header">
-            <h3><i class="fa-solid fa-stamp"></i> Sign &amp; mark ready</h3>
-            <button class="modal-close" onclick="closeModal('approveReleaseModal')"><i class="fa-solid fa-xmark"></i></button>
+            <span class="dr-modal-icon"><i class="fa-solid fa-stamp" aria-hidden="true"></i></span>
+            <div class="dr-modal-title"><h3 id="approveReleaseTitle">Sign &amp; mark ready</h3></div>
+            <button type="button" class="modal-close" onclick="closeModal('approveReleaseModal')" aria-label="Close sign and mark ready"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
             <input type="hidden" id="arId">
@@ -1398,11 +1392,12 @@ tr.is-blocked:hover{background:#fffbeb}
 </div>
 
 <!-- --- REJECT MODAL --------------------------------------------- -->
-<div class="modal-overlay" id="rejectModal">
+<div class="modal-overlay" id="rejectModal" aria-labelledby="rejectTitle">
     <div class="modal-content" style="max-width:420px;">
         <div class="modal-header">
-            <h3><i class="fa-solid fa-ban"></i> Reject Request</h3>
-            <button class="modal-close" onclick="closeModal('rejectModal')"><i class="fa-solid fa-xmark"></i></button>
+            <span class="dr-modal-icon"><i class="fa-solid fa-ban" aria-hidden="true"></i></span>
+            <div class="dr-modal-title"><h3 id="rejectTitle">Reject request</h3></div>
+            <button type="button" class="modal-close" onclick="closeModal('rejectModal')" aria-label="Close rejection"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
             <input type="hidden" id="rejectId">
@@ -1428,11 +1423,12 @@ tr.is-blocked:hover{background:#fffbeb}
      which is the failure the feature exists to prevent. The reason is
      required, and the API rejects a blank one too; this is a
      convenience, not the enforcement. -->
-<div class="modal-overlay" id="waiveModal">
+<div class="modal-overlay" id="waiveModal" aria-labelledby="waiveTitle">
     <div class="modal-content" style="max-width:440px;">
         <div class="modal-header">
-            <h3><i class="fa-solid fa-circle-minus"></i> Waive Receipt</h3>
-            <button class="modal-close" onclick="closeModal('waiveModal')"><i class="fa-solid fa-xmark"></i></button>
+            <span class="dr-modal-icon"><i class="fa-solid fa-circle-minus" aria-hidden="true"></i></span>
+            <div class="dr-modal-title"><h3 id="waiveTitle">Waive receipt</h3></div>
+            <button type="button" class="modal-close" onclick="closeModal('waiveModal')" aria-label="Close receipt waiver"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body">
             <input type="hidden" id="waiveId">
@@ -1459,11 +1455,12 @@ tr.is-blocked:hover{background:#fffbeb}
      api/document-preview.php from shared/document_templates.php ? the
      same source the print window uses, so what is approved on screen is
      what comes off the printer. -->
-<div class="modal-overlay" id="docPreviewModal">
+<div class="modal-overlay" id="docPreviewModal" aria-labelledby="docPreviewTitle">
     <div class="modal-content" id="docPreviewShell">
         <div class="modal-header">
-            <h3><i class="fa-solid fa-file-lines"></i> <span id="docPreviewTitle">Document preview</span></h3>
-            <button class="modal-close" onclick="closeModal('docPreviewModal')" aria-label="Close preview"><i class="fa-solid fa-xmark"></i></button>
+            <span class="dr-modal-icon"><i class="fa-solid fa-file-lines" aria-hidden="true"></i></span>
+            <div class="dr-modal-title"><h3 id="docPreviewTitle">Document preview</h3></div>
+            <button type="button" class="modal-close" onclick="closeModal('docPreviewModal')" aria-label="Close preview"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="modal-body" id="docPreviewBody">
             <div class="dq-preview-loading"><i class="fa-solid fa-spinner fa-spin"></i> Rendering the document?</div>
@@ -1477,14 +1474,14 @@ tr.is-blocked:hover{background:#fffbeb}
 
 
 <div class="modal-overlay review-dialog" id="requirementsReviewModal" role="dialog" aria-modal="true" aria-labelledby="requirementsReviewTitle">
- <div class="modal-content" style="max-width:640px"><div class="modal-header"><h3 id="requirementsReviewTitle">Review requirements</h3><button type="button" class="modal-close" onclick="closeModal('requirementsReviewModal')" aria-label="Close review">&times;</button></div>
+ <div class="modal-content" style="max-width:640px"><div class="modal-header"><span class="dr-modal-icon"><i class="fa-solid fa-clipboard-check" aria-hidden="true"></i></span><div class="dr-modal-title"><h3 id="requirementsReviewTitle">Review requirements</h3></div><button type="button" class="modal-close" onclick="closeModal('requirementsReviewModal')" aria-label="Close review"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>
  <div class="modal-body"><p>Check the student's request and supporting documents before asking them to pay.</p><div id="requirementsReviewSummary" style="margin:16px 0"></div>
  <label for="requirementsReviewNote">Review note / reason for accepting documents in person</label><textarea id="requirementsReviewNote" rows="3" maxlength="1500" style="width:100%;margin:8px 0 16px" placeholder="Record any missing uploads accepted at the counter, or explain what needs correction."></textarea>
  <label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="requirementsReviewConfirmed"> I have reviewed the requirements and confirmed they are acceptable.</label>
  <p id="requirementsReviewError" role="alert" style="color:#a12c24;margin-top:12px"></p></div>
  <div class="modal-footer"><button class="btn btn-secondary" type="button" onclick="holdReviewRequest()">Put on hold</button><button class="btn btn-primary" type="button" id="approveRequirementsButton" onclick="approveRequirements()">Approve requirements</button></div></div>
 </div>
-<div class="modal-overlay review-dialog" id="counterPaymentModal" role="dialog" aria-modal="true" aria-labelledby="counterPaymentTitle"><div class="modal-content" style="max-width:460px"><div class="modal-header"><h3 id="counterPaymentTitle">Record counter payment</h3></div><div class="modal-body"><p>Confirm the fee has been received. This records the payment time and official receipt.</p><label for="counterOfficialReceipt">Official receipt number</label><input id="counterOfficialReceipt" maxlength="40" style="width:100%;margin:12px 0"><p id="counterPaymentError" role="alert" style="color:#a12c24"></p></div><div class="modal-footer"><button class="btn btn-secondary" type="button" onclick="closeModal('counterPaymentModal')">Cancel</button><button class="btn btn-primary" type="button" id="counterPaymentButton" onclick="confirmCounterPayment()">Confirm payment</button></div></div></div>
+<div class="modal-overlay review-dialog" id="counterPaymentModal" role="dialog" aria-modal="true" aria-labelledby="counterPaymentTitle"><div class="modal-content" style="max-width:460px"><div class="modal-header"><span class="dr-modal-icon"><i class="fa-solid fa-receipt" aria-hidden="true"></i></span><div class="dr-modal-title"><h3 id="counterPaymentTitle">Record counter payment</h3></div><button type="button" class="modal-close" onclick="closeModal('counterPaymentModal')" aria-label="Close counter payment"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div><div class="modal-body"><p>Confirm the fee has been received. This records the payment time and official receipt.</p><label for="counterOfficialReceipt">Official receipt number</label><input id="counterOfficialReceipt" maxlength="40" style="width:100%;margin:12px 0"><p id="counterPaymentError" role="alert" style="color:#a12c24"></p></div><div class="modal-footer"><button class="btn btn-secondary" type="button" onclick="closeModal('counterPaymentModal')">Cancel</button><button class="btn btn-primary" type="button" id="counterPaymentButton" onclick="confirmCounterPayment()">Confirm payment</button></div></div></div>
 <script type="application/json" id="reviewRequestsData"><?= json_encode(array_map(static function($r){return ['id'=>(int)$r['id'],'student'=>$r['student_name'],'document'=>$r['catalog_name'] ?? $r['document_type'],'fee'=>(float)$r['fee_amount'],'files'=>array_map(static function($a){return ['id'=>(int)$a['id'],'name'=>$a['original_name']];},$r['_attachments']??[])];},$requests),JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
 <script src="../js/document-review.js?v=1"></script>
 <script>
@@ -2010,7 +2007,7 @@ $deskStudents = array_map(static function($s){return ['id'=>(int)$s['id'],'name'
 $deskRequirements=[];foreach($catalog as $c){$deskRequirements[(int)$c['id']]=doc_requirements((int)$c['id']);}
 ?>
 <script id="documentDeskData" type="application/json"><?= json_encode(['requests'=>$deskData,'students'=>$deskStudents,'requirements'=>$deskRequirements,'upload_limit'=>DOC_ATTACHMENT_MAX_BYTES,'upload_extensions'=>DOC_ATTACHMENT_EXT],JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT) ?></script>
-<script src="../js/document-reference.js?v=20261121-upload3"></script>
+<script src="../js/document-reference.js?v=<?= filemtime(__DIR__ . '/../js/document-reference.js') ?>"></script>
 <?php include '../includes/footer.php'; ?>
 
 

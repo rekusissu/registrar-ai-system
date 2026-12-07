@@ -15,6 +15,7 @@ require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/auth_security.php';
 require_once __DIR__ . '/csrf_guard.php';
 require_once __DIR__ . '/login_throttle.php';
+require_once __DIR__ . '/guardian_portal.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -35,14 +36,14 @@ function sendResponse($success, $message, $data = null) {
 }
 
 // ─── LOGIN ACTION ──────────────────────────────────────────────
-// Direct credential + password → instant login & session grant
+// Verify credentials, then start the matching account's sign-in flow.
 if ($action === 'login') {
-    $credential = trim($_POST['username'] ?? ($_POST['email'] ?? ''));
-    $password = $_POST['password'] ?? '';
-    $credential = trim($credential);
+    $input = $_POST['username'] ?? $_POST['email'] ?? null;
+    $credential = is_string($input) ? trim($input) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
 
     if ($credential === '' || $password === '') {
-        sendResponse(false, 'Please enter your ID number / username and password.');
+        sendResponse(false, 'Enter your ID number, username, or email and your password.');
     }
 
     $clientIp = requestClientIp();
@@ -59,31 +60,50 @@ if ($action === 'login') {
         }
 
         $user = resolveLoginUser($db, $credential);
+        $userPasswordMatches = password_verify($password,
+            $user['password_hash'] ?? '$2y$10$usesomesillystringfore.HXwmS7cBGaWku1NvXWCFRzcYAa');
+        $guardianEmail = strtolower($credential);
+        if (strlen($guardianEmail) <= 100 && filter_var($guardianEmail, FILTER_VALIDATE_EMAIL)
+            && strlen($password) <= 72 && !str_contains($password, "\0") && guardianLoginTransportAllowed()
+            && db_table_exists('login_attempts') && guardianPortalReady()) {
+            $guardian = $db->fetchOne('SELECT id,password_hash FROM guardian_portal_accounts WHERE email=?', [$guardianEmail]);
+            $guardianPasswordMatches = password_verify($password,
+                $guardian['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
+            if ($guardianPasswordMatches && !empty($guardian['password_hash'])) {
+                if ($user && $userPasswordMatches && $user['is_active'] && guardianStudents($db, (int) $guardian['id'])) {
+                    loginThrottleRecord($credential, $clientIp, false);
+                    sendResponse(false, 'These credentials match two accounts. Use your staff username or student ID, or ask the Registrar to reset your guardian password.');
+                }
+                if (guardianLoginWithPasswordOrCode($db, $guardian, $password, '', 'login')) {
+                    loginThrottleClear($credential, $clientIp);
+                    sendResponse(true, 'Login successful.', ['step'=>'complete', 'redirect'=>'guardian-portal.php']);
+                }
+            }
+        }
 
         // Uniform failure for unknown user, wrong password and disabled
         // account alike. Distinguishing them let an attacker enumerate
         // valid usernames. Equalise wording AND cost: the dummy verify
         // below removes the ~100ms timing oracle when no user matched.
         if (!$user) {
-            password_verify($password, '$2y$10$usesomesillystringfore.HXwmS7cBGaWku1NvXWCFRzcYAa');
             loginThrottleRecord($credential, $clientIp, false);
             logActivity(null, 'login_failed', 'Unknown account', 'users', null);
-            sendResponse(false, 'Invalid ID / username or password.');
+            sendResponse(false, 'Invalid sign-in details.');
         }
 
         if (!$user['is_active']) {
             loginThrottleRecord($credential, $clientIp, false);
             logActivity(null, 'login_failed', 'Account disabled', 'users', (int) $user['id']);
-            sendResponse(false, 'Invalid ID / username or password.');
+            sendResponse(false, 'Invalid sign-in details.');
         }
 
-        if (!password_verify($password, $user['password_hash'])) {
+        if (!$userPasswordMatches) {
             // Account lockout: 5 failures → 10 minutes. This call did not
             // exist before, so lockout was entirely inert.
             handleFailedAttempt($db, (int) $user['id']);
             loginThrottleRecord($credential, $clientIp, false);
             logActivity(null, 'login_failed', 'Incorrect password', 'users', (int) $user['id']);
-            sendResponse(false, 'Invalid ID / username or password.');
+            sendResponse(false, 'Invalid sign-in details.');
         }
 
         // Correct credentials but still locked out from earlier failures.

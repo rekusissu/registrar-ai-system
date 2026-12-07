@@ -71,8 +71,7 @@ if ($__headersCanBeSent) {
     // Controls which browser features can be used
     header('Permissions-Policy: ' .
         'geolocation=(), ' .
-        'microphone=(), ' .
-        'camera=(), ' .
+        (defined('GUARDIAN_CALL_MEDIA') ? 'microphone=(self), camera=(self), speaker-selection=(self), ' : 'microphone=(), camera=(), speaker-selection=(), ') .
         'fullscreen=(self)'
     );
 

@@ -2145,9 +2145,9 @@ body[data-page="rfid"] .rfid-workspace .action-group {
 </div>
 
 <!-- â”€â”€ View ID Card Modal â”€â”€ -->
-<link rel="stylesheet" href="../assets/id-card/student-id.css?v=20261110-tech-options">
-<link rel="stylesheet" href="../assets/id-card/student-id-tech.css?v=20261110-9">
-<link rel="stylesheet" href="../assets/id-card/student-id-collection.css?v=20261110-pearl6">
+<?php foreach (['student-id.css', 'student-id-tech.css', 'student-id-collection.css'] as $cardStylesheet): ?>
+<link rel="stylesheet" href="../assets/id-card/<?= $cardStylesheet ?>?v=<?= filemtime(__DIR__ . '/../assets/id-card/' . $cardStylesheet) ?>">
+<?php endforeach; ?>
 <link rel="stylesheet" href="../assets/id-card/id-studio.css?v=20261111-edit2">
 <div class="modal-overlay" id="idCardModal" role="dialog" aria-modal="true" aria-labelledby="idStudioTitle">
  <div class="modal-content idstudio-dialog">

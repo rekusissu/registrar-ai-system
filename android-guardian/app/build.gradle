@@ -1,0 +1,33 @@
+plugins {
+    id 'com.android.application'
+    id 'com.google.gms.google-services'
+}
+def portal = providers.gradleProperty('guardianPortalUrl').getOrElse('')
+def portalUri = portal ? new URI(portal) : null
+if (!portalUri || portalUri.scheme != 'https' || !portalUri.host || portalUri.userInfo ||
+        portalUri.query || portalUri.fragment || !portalUri.path.endsWith('/guardian-portal.php')) {
+    throw new GradleException('Set -PguardianPortalUrl to the HTTPS guardian-portal.php address.')
+}
+android {
+    namespace 'ph.edu.bcp.guardian'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'ph.edu.bcp.guardian'
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'PORTAL_URL', '"' + portalUri.toASCIIString() + '"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies {
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.webkit:webkit:1.13.0'
+    implementation platform('com.google.firebase:firebase-bom:34.5.0')
+    implementation 'com.google.firebase:firebase-messaging'
+}

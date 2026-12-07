@@ -15,6 +15,7 @@
 //  Built on the shared registrar.css + registrar-premium.css system.
 // ============================================================
 
+define('GUARDIAN_CALL_MEDIA', true);
 require_once __DIR__ . '/../shared/security_headers.php';
 require_once __DIR__ . '/../shared/session_config.php';
 if (empty($_SESSION['user_id'])) { header('Location: ../login.php'); exit; }
@@ -22,6 +23,7 @@ requireRole('staff');
 require_once __DIR__ . '/../shared/database.php';
 
 $db = Database::getInstance();
+$canManagePortal = in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true);
 
 $students = $db->fetchAll(
     "SELECT id, student_number, CONCAT(first_name,' ',last_name) AS name
@@ -104,12 +106,13 @@ $page_title = 'Guardians & Contacts';
 $APP_ROOT = '../';
 $ACTIVE_NAV = 'guardians';
 $body_page = 'guardians';   // scopes the registrar-blue layer below
+$extra_css = ['guardian-portal.css'];
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
 
 <main class="dashboard-main">
-    <div class="dashboard-container">
+    <div class="dashboard-container" data-guardian-calls="staff" data-endpoint="../api/guardian-calls.php?side=staff">
         <header class="header">
             <div class="title">
                 <div class="gdn-kicker"><i class="fas fa-address-book"></i> Contact records</div>
@@ -274,7 +277,10 @@ include '../includes/sidebar.php';
                             <?php endif; ?>
                         </td>
                         <td><div class="action-group">
-                            <a class="action-btn" href="contact-log.php?student_id=<?= (int)$s['student_id'] ?>" title="Contact and attempt log" aria-label="Contact and attempt log"><i class="fas fa-phone"></i></a>
+                            <a class="action-btn" href="contact-log.php?student_id=<?= (int)$s['student_id'] ?>" title="Contact guardian" aria-label="Contact guardian"><i class="fas fa-phone" aria-hidden="true"></i></a>
+                            <?php if ($canManagePortal): ?>
+                            <button type="button" class="action-btn" data-gp-open-access data-student="<?= (int)$s['student_id'] ?>" data-student-name="<?= gdn_esc($s['student_name']) ?>" title="Manage portal access" aria-label="Manage portal access for <?= gdn_esc($s['student_name']) ?>" aria-haspopup="dialog" aria-controls="gpPortalAccess"><i class="fas fa-user-shield" aria-hidden="true"></i></button>
+                            <?php endif; ?>
                             <button class="action-btn edit" onclick="openManage(<?= (int)$s['student_id'] ?>,'<?= htmlspecialchars($s['student_name'], ENT_QUOTES) ?>')" title="Manage"><i class="fas fa-user-pen"></i></button>
                         </div></td>
                     </tr>
@@ -289,6 +295,24 @@ include '../includes/sidebar.php';
         </div>
     </div>
 </main>
+
+<?php if ($canManagePortal): ?>
+<dialog id="gpPortalAccess" class="gp-dialog gp-access" aria-labelledby="gpPortalAccessTitle" data-endpoint="guardian-calls.php">
+    <header class="gp-access-header">
+        <span class="gp-confirm-icon" aria-hidden="true"><i class="fas fa-user-shield"></i></span>
+        <div><h2 id="gpPortalAccessTitle">Manage portal access</h2><p id="gpPortalStudent"></p></div>
+        <form method="dialog"><button type="submit" aria-label="Close portal access" autofocus><i class="fas fa-xmark" aria-hidden="true"></i></button></form>
+    </header>
+    <div class="gp-access-body">
+        <p id="gpPortalAccessStatus" class="gp-notice" role="status" hidden></p>
+        <div id="gpPortalAccessContent"></div>
+    </div>
+    <footer class="gp-access-footer"><form method="dialog"><button type="submit">Done</button></form></footer>
+</dialog>
+<?php endif; ?>
+<?php require __DIR__ . '/../includes/guardian-call-confirm.php'; ?>
+<?php require __DIR__ . '/../includes/guardian-call-dialog.php'; ?>
+<script defer src="../js/guardian-calls.js?v=<?= filemtime(__DIR__ . '/../js/guardian-calls.js') ?>"></script>
 
 <!-- Manage Contacts Modal -->
 <div class="modal-overlay" id="manageModal"><div class="modal-content wide">

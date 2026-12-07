@@ -38,3 +38,5 @@ Thumbs.db
 *.backup
 *.log
 *.bak
+# Android source and local Firebase build settings are not required by Apache.
+android-guardian/

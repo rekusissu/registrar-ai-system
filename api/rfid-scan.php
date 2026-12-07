@@ -11,6 +11,7 @@ corsSameOrigin();
 require_once __DIR__ . '/../shared/database.php';
 require_once __DIR__ . '/../shared/session_config.php';
 require_once __DIR__ . '/../shared/csrf_guard.php';
+require_once __DIR__ . '/../shared/schema.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(204);
@@ -62,6 +63,7 @@ if ($method === 'POST') {
         $readerId = intval($input['reader_id']);
     }
 
+    $selectedReader = $readerId > 0;
     // Auto-detect reader from local config file if no reader_id POSTed
     if ($readerId === null || $readerId <= 0) {
         $localConfig = __DIR__ . '/../shared/config.local.php';
@@ -212,7 +214,7 @@ if ($method === 'POST') {
         }
 
         // Log the scan
-        $db->insert('rfid_scan_logs', [
+        $scanId = $db->insert('rfid_scan_logs', [
             'card_uid' => $cardUid,
             'student_id' => $card['student_id'] ?? null,
             'location' => $location,
@@ -221,6 +223,11 @@ if ($method === 'POST') {
             'scanner_id' => $input['scanner_id'] ?? 'web-api',
             'ip_address' => $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0'
         ]);
+        if ($status === 'success' && $card['student_id'] && ($card['card_type'] ?? '') === 'rfid' && $reader && $selectedReader &&
+            csrfTokenValid($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null) &&
+            in_array($reader['reader_type'], ['entrance', 'exit'], true) && db_table_exists('guardian_gate_scans')) {
+            $db->insert('guardian_gate_scans', ['scan_id' => $scanId, 'reader_id' => $reader['id']]);
+        }
 
         // Return response
         $resp = [

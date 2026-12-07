@@ -1,18 +1,65 @@
 <?php
 // login.php - Phase 5 hardened sign-in:
-//   Step 1: ID number / username + password
-//   Step 2: one-time code (OTP)
+//   Step 1: ID number, username, or email and password
+//   Step 2 for staff and students: one-time code (OTP)
 //   Forgot password: reveal email → OTP → set new password
 //   10-min lockout after 5 failed attempts (handled server-side).
 //   CSRF tokens are enforced on every POST (see shared/csrf_guard.php).
 // Authentication requests are handled by shared/auth_actions.php.
 
 require_once __DIR__ . '/shared/security_headers.php';
+$guardianLogin = ($_GET['portal'] ?? '') === 'guardian';
+$guardianActivation = $guardianLogin && ($_GET['activate'] ?? '') === '1';
+$guardianRecovery = $guardianLogin && !$guardianActivation && ($_GET['recover'] ?? '') === '1';
+$guardianSetup = $guardianActivation || $guardianRecovery;
+$guardianError = $guardianEmail = '';
+require_once __DIR__ . '/shared/guardian_portal.php';
+if ($guardianSetup) {
+    guardianStartSession();
+}
 require_once __DIR__ . '/shared/session_config.php';
 require_once __DIR__ . '/shared/csrf_guard.php';
 require_once __DIR__ . '/shared/config.php';
 
-if (isLoggedIn()) {
+header('Cache-Control: no-store');
+if ($guardianSetup) {
+    require_once __DIR__ . '/shared/login_throttle.php';
+    $ready = guardianPortalReady() && db_table_exists('login_attempts');
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        requireCsrf();
+        $db = Database::getInstance();
+        $guardianEmail = strtolower(guardianText($_POST, 'username'));
+        $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        $code = strtolower(guardianText($_POST, 'activation'));
+        if (!$ready || !guardianLoginTransportAllowed()) {
+            $guardianError = 'Guardian account setup is unavailable. Use the school’s secure portal address.';
+        } elseif (!filter_var($guardianEmail, FILTER_VALIDATE_EMAIL) ||
+            strlen($guardianEmail) > 100 || strlen($password) > 72 || str_contains($password, "\0")
+            || strlen($password) < 12 || !preg_match('/^[a-f0-9]{32}$/D', $code)) {
+            $guardianError = 'Enter your school-verified email, one-time code, and a password of 12–72 bytes.';
+        } else {
+            $bucket = 'guardian:' . $guardianEmail;
+            $ip = substr((string) ($_SERVER['REMOTE_ADDR'] ?? ''), 0, 45);
+            if (loginThrottleStatus($bucket, $ip)['blocked']) {
+                $guardianError = 'Too many attempts. Try again in a few minutes.';
+            } else {
+                $account = $db->fetchOne('SELECT id,password_hash,invite_hash,invite_until FROM guardian_portal_accounts WHERE email=?', [$guardianEmail]);
+                $allowed = guardianLoginWithPasswordOrCode($db, $account ?: null, $password, $code,
+                    $guardianRecovery ? 'recover' : 'activate');
+                loginThrottleRecord($bucket, $ip, (bool) $allowed);
+                if ($allowed) {
+                    loginThrottleClear($bucket, $ip);
+                    header('Location: guardian-portal.php', true, 303);
+                    exit;
+                }
+                $guardianError = 'The email or one-time code could not be verified.';
+            }
+        }
+    }
+} elseif ($guardianLogin && guardianSessionHash() && guardianPortalReady() && guardianAccountId()) {
+    header('Location: guardian-portal.php');
+    exit;
+} elseif (!$guardianLogin && isLoggedIn()) {
     $role = $_SESSION['role'] ?? '';
     header('Location: ' . ($role === 'student' ? 'student/dashboard.php' : 'dashboard.php'));
     exit;
@@ -38,7 +85,7 @@ $timeout = isset($_GET['timeout']) ? true : false;
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-    <link rel="stylesheet" href="assets/login/login.css?v=20261110c" />
+    <link rel="stylesheet" href="assets/login/login.css?v=<?= filemtime(__DIR__ . '/assets/login/login.css') ?>" />
     <!-- One show/hide control per password field. Shared because login.php,
          settings.php and registrar/users.php all had their own copy of these
          rules, and they had drifted apart - which is how two of them ended up
@@ -72,8 +119,8 @@ $timeout = isset($_GET['timeout']) ? true : false;
     </section>
     <section class="plate-form" id="plateForm" aria-labelledby="formTitle">
       <p class="form-eyebrow">Office of the Registrar</p>
-      <h2 class="plate-title" id="formTitle">Welcome back</h2>
-      <p class="form-intro" id="formIntro">Sign in to your registrar account.</p>
+      <h2 class="plate-title" id="formTitle"><?= $guardianRecovery ? 'Reset guardian password' : ($guardianActivation ? 'Activate guardian access' : 'Welcome back') ?></h2>
+      <p class="form-intro" id="formIntro"><?= $guardianSetup ? 'Use the one-time code provided by the Registrar.' : 'Sign in to access your account.' ?></p>
 
         <?php if ($timeout): ?>
             <div class="auth-notice auth-error" id="timeoutMsg">
@@ -82,19 +129,33 @@ $timeout = isset($_GET['timeout']) ? true : false;
             </div>
         <?php endif; ?>
 
-        <div class="auth-notice auth-error" id="authError" style="display:none;" role="alert" aria-live="assertive"></div>
+        <div class="auth-notice auth-error" id="authError"<?= $guardianError === '' ? ' style="display:none;"' : '' ?> role="alert" aria-live="assertive"><?= htmlspecialchars($guardianError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
         <div class="auth-notice auth-success" id="authSuccess" style="display:none;" role="status" aria-live="polite"></div>
 
         <!-- STEP 1: ID / username + password -->
-        <form id="step1Form" class="auth-form" novalidate>
+        <form id="step1Form" class="auth-form" method="post" action="<?= $guardianSetup ? 'login.php?portal=guardian' . ($guardianRecovery ? '&amp;recover=1' : '&amp;activate=1') : 'login.php' ?>" <?= $guardianSetup ? 'data-guardian-setup' : 'novalidate' ?>>
+            <?php if ($guardianSetup): ?>
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
+            <?php endif; ?>
             <div class="field">
-                <label for="credential">ID number or username</label>
+                <label for="credential"><?= $guardianSetup ? 'Email address' : 'ID number, username, or email' ?></label>
                 <div class="field-box">
-                    <i class="fa-solid fa-id-badge" aria-hidden="true"></i>
-                    <input type="text" id="credential" autocomplete="username"
-                           placeholder="Enter your ID or username" name="username" spellcheck="false" autocapitalize="off" required />
+                    <i class="fa-solid <?= $guardianSetup ? 'fa-envelope' : 'fa-id-badge' ?>" aria-hidden="true"></i>
+                    <input type="<?= $guardianSetup ? 'email' : 'text' ?>" id="credential" autocomplete="username"
+                           placeholder="<?= $guardianSetup ? 'Enter your registered email' : 'Enter your ID, username, or email' ?>"
+                           name="username" spellcheck="false" autocapitalize="off" required
+                           <?= $guardianSetup ? 'maxlength="100" value="' . htmlspecialchars($guardianEmail, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"' : '' ?> />
                 </div>
             </div>
+            <?php if ($guardianSetup): ?>
+            <div class="field">
+                <label for="guardianActivationCode"><?= $guardianRecovery ? 'Recovery code' : 'Activation code' ?></label>
+                <div class="field-box">
+                    <i class="fa-solid fa-key" aria-hidden="true"></i>
+                    <input type="text" id="guardianActivationCode" name="activation" autocomplete="one-time-code" maxlength="32" required />
+                </div>
+            </div>
+            <?php endif; ?>
 
             <div class="field">
                 <label for="password">Password</label>
@@ -108,7 +169,9 @@ $timeout = isset($_GET['timeout']) ? true : false;
                          kept so password managers still recognise it. -->
                     <i class="fa-solid fa-lock" aria-hidden="true"></i>
                     <input type="text" id="password" data-masked="1"
-                           autocomplete="current-password" name="password" placeholder="Enter your password" required />
+                           autocomplete="<?= $guardianSetup ? 'new-password' : 'current-password' ?>" name="password"
+                           placeholder="<?= $guardianSetup ? 'Choose a password of at least 12 characters' : 'Enter your password' ?>"
+                           <?= $guardianSetup ? 'maxlength="72" minlength="12"' : '' ?> required />
                     <button type="button" class="password-toggle-btn" id="togglePassword"
                             title="Show password" aria-label="Show password" aria-pressed="false">
                         <i class="fa-solid fa-eye" aria-hidden="true"></i>
@@ -117,12 +180,21 @@ $timeout = isset($_GET['timeout']) ? true : false;
             </div>
 
             <div class="form-row forgot-row">
-                <button type="button" class="link-btn" id="forgotLink">Forgot password?</button>
+                <?php if ($guardianSetup): ?>
+                    <a class="link-btn" href="login.php?portal=guardian">Back to sign in</a>
+                <?php endif; ?>
+                <button type="button" class="link-btn" id="forgotLink" <?= $guardianSetup ? 'hidden' : '' ?>>Forgot password?</button>
             </div>
             <button type="submit" class="btn-signin" id="btnSignin">
                 <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i>
-                Sign in
+                <?= $guardianRecovery ? 'Reset password' : ($guardianActivation ? 'Activate account' : 'Sign in') ?>
             </button>
+            <?php if (!$guardianSetup): ?>
+            <div class="form-row login-setup-links">
+                <a class="link-btn" href="login.php?portal=guardian&amp;activate=1">Activate guardian account</a>
+                <a class="link-btn" href="login.php?portal=guardian&amp;recover=1">Use a guardian recovery code</a>
+            </div>
+            <?php endif; ?>
 
 
 
@@ -445,10 +517,9 @@ async function post(action, body) {
 }
 
 // ── Step 1: ID/username + password ──
-// A correct password does NOT finish the login. It proves half of it:
-// the server answers `step: 'otp'` and has issued a code, and no session
-// exists yet. The session is granted by verify_otp and by nothing else.
+// The server selects the next step after checking the credentials.
 $('step1Form').addEventListener('submit', async function (e) {
+    if (this.hasAttribute('data-guardian-setup')) return;
     e.preventDefault();
     const credential = $('credential').value.trim();
     const password = $('password').value;
@@ -458,7 +529,7 @@ $('step1Form').addEventListener('submit', async function (e) {
     $('authSuccess').style.display = 'none';
 
     if (!credential || !password) {
-        showError('Enter your ID number or username and your password.');
+        showError('Enter your ID number, username, or email and your password.');
         return;
     }
 
@@ -468,13 +539,6 @@ $('step1Form').addEventListener('submit', async function (e) {
     try {
         const data = await post('login', { username: credential, password });
         if (data.success && data.data && data.data.step === 'complete') {
-            // Local development bypass: the server granted the session
-            // outright and says so with step 'complete'. This is the
-            // ONLY response shape that may skip the code screen, and
-            // the branch below refuses anything else - so a regression
-            // that quietly granted a session without a code would still
-            // be caught here rather than dropping the user into a
-            // portal the second factor was meant to guard.
             session.status = 'signed_in';
             // The pip goes green before the navigation, not after. The
             // redirect tears this document down, so anything set after
@@ -508,7 +572,7 @@ $('step1Form').addEventListener('submit', async function (e) {
             // supposed to guard. Refusing here is the safer failure.
             showError('Sign-in is incomplete. Please try again.');
         } else {
-            showError(data.message || 'Invalid ID / username or password.');
+            showError(data.message || 'Invalid sign-in details.');
         }
     } catch (err) {
         showError('Request failed. Please try again.');
