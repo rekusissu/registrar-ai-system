@@ -16,15 +16,21 @@ import android.widget.Toast;
 import android.webkit.CookieManager;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebBackForwardList;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.window.OnBackInvokedDispatcher;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import com.google.firebase.FirebaseApp;
 import com.google.firebase.messaging.FirebaseMessaging;
 import org.json.JSONException;
 import org.json.JSONObject;
+import org.json.JSONTokener;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -34,6 +40,8 @@ public final class MainActivity extends Activity {
     private static final int MEDIA_PERMISSION = 2;
     private final Uri portal = Uri.parse(BuildConfig.PORTAL_URL);
     private WebView web;
+    private GuardianShell shell;
+    private String pageUrl = BuildConfig.PORTAL_URL;
     private JavaScriptReplyProxy bridge;
     private PermissionRequest pendingMedia;
     private String invitedCall;
@@ -43,11 +51,11 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle savedState) {
         super.onCreate(savedState);
-        GuardianMessaging.ensureChannel(this);
+        if (hasFirebase()) GuardianMessaging.ensureChannel(this);
         readCall(getIntent());
         web = new WebView(this);
-        setContentView(web);
-        web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " BCPGuardianApp/1");
+        shell = new GuardianShell(this, web, () -> web.loadUrl(pageUrl));
+        web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " BCPGuardianApp/1 BCPGuardianShell/2");
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -73,6 +81,26 @@ public final class MainActivity extends Activity {
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 resetAudioRoute();
                 bridge = null;
+                Uri destination = Uri.parse(url);
+                if (!isPortal(destination) && !isGuardianLogin(destination)) return;
+                pageUrl = url;
+                shell.startLoading();
+            }
+
+            @Override public void onPageCommitVisible(WebView view, String url) {
+                if (url.equals(pageUrl)) shell.pageVisible();
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                if (request.isForMainFrame() && request.getUrl().toString().equals(pageUrl)) {
+                    shell.fail("Could not load the portal. Check your connection and try again.");
+                }
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse response) {
+                if (request.isForMainFrame() && request.getUrl().toString().equals(pageUrl)) {
+                    shell.fail("The school portal is unavailable. Try again in a moment.");
+                }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -114,10 +142,74 @@ public final class MainActivity extends Activity {
                     }
                 });
         }
-        web.loadUrl(BuildConfig.PORTAL_URL);
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        shell.startLoading();
+        web.loadUrl(pageUrl);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+        if (hasFirebase() && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION);
         }
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        shell.startWatching();
+    }
+
+    @Override protected void onStop() {
+        shell.stopWatching();
+        super.onStop();
+    }
+
+    @Override @SuppressWarnings("deprecation") public void onBackPressed() {
+        handleBack();
+    }
+
+    private void handleBack() {
+        Uri current = Uri.parse(web.getUrl() == null ? pageUrl : web.getUrl());
+        if (isPortal(current)) {
+            web.evaluateJavascript("(() => {const call=document.querySelector('#gpCall[open]');"
+                + "if (!call) return location.href;const minimize=document.getElementById('gpMinimize');"
+                + "if (minimize && !minimize.hidden && !minimize.disabled) minimize.click();return true;})()", result -> {
+                if (web == null || isFinishing() || result == null || "true".equals(result)) return;
+                try {
+                    Object value = new JSONTokener(result).nextValue();
+                    if (value instanceof String) {
+                        Uri activePage = Uri.parse((String) value);
+                        if (isPortal(activePage)) backFromPortal(activePage);
+                    }
+                } catch (JSONException ignored) {}
+            });
+            return;
+        }
+        if (isGuardianLogin(current) && (current.getQueryParameter("activate") != null || current.getQueryParameter("recover") != null)) {
+            web.loadUrl(current.buildUpon().clearQuery().appendQueryParameter("portal", "guardian").build().toString());
+            return;
+        }
+        moveTaskToBack(false);
+    }
+
+    private void backFromPortal(Uri current) {
+        String section = current.getFragment();
+        if (section == null || section.isEmpty() || "overview".equals(section)) {
+            moveTaskToBack(false);
+            return;
+        }
+        WebBackForwardList history = web.copyBackForwardList();
+        int previous = history.getCurrentIndex() - 1;
+        if (previous >= 0) {
+            Uri prior = Uri.parse(history.getItemAtIndex(previous).getUrl());
+            if (isPortal(prior) && current.buildUpon().fragment(null).build().equals(prior.buildUpon().fragment(null).build())) {
+                web.goBack();
+                return;
+            }
+        }
+        web.evaluateJavascript("location.replace('#overview')", null);
+    }
+
+    private boolean hasFirebase() {
+        return !FirebaseApp.getApps(this).isEmpty();
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -150,7 +242,8 @@ public final class MainActivity extends Activity {
     private void sendNotificationSettings(JavaScriptReplyProxy reply, boolean opened) {
         try {
             reply.postMessage(new JSONObject().put("notificationSettings", true)
-                .put("enabled", GuardianMessaging.callNotificationsAllowed(this)).put("opened", opened).toString());
+                .put("enabled", hasFirebase() && GuardianMessaging.callNotificationsAllowed(this))
+                .put("supported", hasFirebase()).put("opened", opened).toString());
         } catch (JSONException ignored) {}
     }
 
@@ -248,7 +341,7 @@ public final class MainActivity extends Activity {
     }
 
     private void registerDevice() {
-        if (!getSystemService(NotificationManager.class).areNotificationsEnabled()) return;
+        if (!hasFirebase() || !getSystemService(NotificationManager.class).areNotificationsEnabled()) return;
         JavaScriptReplyProxy target = bridge;
         if (target == null) return;
         FirebaseMessaging.getInstance().getToken().addOnSuccessListener(token -> {
@@ -302,9 +395,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        shell.dispose();
         resetAudioRoute();
         bridge = null;
         if (pendingMedia != null) pendingMedia.deny();
-        if (web != null) web.destroy();
+        if (web != null) {
+            web.destroy();
+            web = null;
+        }
     }
 }

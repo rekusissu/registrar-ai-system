@@ -33,7 +33,8 @@ $settingsAction = 'guardian-portal.php' . ($student ? '?student=' . (int) $stude
         <span data-gp-filter-count role="status"></span>
     </div>
     <p id="gpRefreshStatus" class="gp-refresh-status" role="status" hidden></p>
-    <p class="gp-empty" data-gp-filter-empty hidden>No updates match this filter.</p>
+    <div class="gp-refresh-skeleton" aria-hidden="true" hidden><span></span><span></span><span></span></div>
+    <p class="gp-empty" data-gp-filter-empty hidden></p>
     <?php require __DIR__ . '/guardian-app-updates.php'; ?>
 </section>
 

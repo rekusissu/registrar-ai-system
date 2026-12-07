@@ -10,7 +10,16 @@
             else tab.removeAttribute('aria-current');
         });
     }
-    window.addEventListener('hashchange', updateTabs);
+    window.addEventListener('hashchange', () => {
+        updateTabs();
+        window.scrollTo(0, 0);
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const dashboard = document.querySelector('.gp-dashboard');
+            dashboard?.getAnimations().forEach(animation => animation.cancel());
+            dashboard?.animate([{opacity:.72, transform:'translateY(4px)'},{opacity:1, transform:'none'}],
+                {duration:175, easing:'ease-out'});
+        }
+    });
     updateTabs();
 
     function applyFilter(select) {
@@ -24,7 +33,9 @@
             group.hidden = !group.querySelector('[data-gp-filter-type]:not([hidden])');
         });
         section.querySelector('[data-gp-filter-count]').textContent = count + (count === 1 ? ' result' : ' results');
-        section.querySelector('[data-gp-filter-empty]').hidden = count !== 0;
+        const empty = section.querySelector('[data-gp-filter-empty]');
+        empty.hidden = count !== 0;
+        empty.textContent = select.value === 'all' ? 'Student updates will appear here.' : 'No updates match this filter.';
     }
 
     document.querySelectorAll('[data-gp-list-filter]').forEach(select => {
@@ -36,21 +47,45 @@
     refresh?.addEventListener('click', async () => {
         const updates = refresh.closest('[data-gp-updates-url]');
         const status = document.getElementById('gpRefreshStatus');
+        const results = updates.querySelector('[data-gp-update-results]');
+        const empty = updates.querySelector('[data-gp-filter-empty]');
+        const skeleton = updates.querySelector('.gp-refresh-skeleton');
+        const filter = updates.querySelector('[data-gp-list-filter]');
+        if (!navigator.onLine) {
+            status.hidden = false;
+            status.textContent = 'You’re offline. Reconnect to refresh updates.';
+            return;
+        }
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 12000);
         refresh.disabled = true;
+        filter.disabled = true;
+        results.setAttribute('aria-busy', 'true');
         status.hidden = false;
         status.textContent = 'Refreshing…';
+        const loading = window.setTimeout(() => {
+            skeleton.hidden = false;
+            results.hidden = true;
+            empty.hidden = true;
+        }, 180);
         try {
-            const response = await fetch(updates.dataset.gpUpdatesUrl, {cache:'no-store'});
+            const response = await fetch(updates.dataset.gpUpdatesUrl, {cache:'no-store', signal:controller.signal});
             if (!response.ok || response.redirected) throw new Error('Updates unavailable');
             const result = new DOMParser().parseFromString(await response.text(), 'text/html')
                 .querySelector('[data-gp-update-results]');
             if (!result) throw new Error('Updates unavailable');
-            updates.querySelector('[data-gp-update-results]').replaceChildren(...result.childNodes);
-            applyFilter(updates.querySelector('[data-gp-list-filter]'));
+            results.replaceChildren(...result.childNodes);
             status.textContent = 'Updates refreshed.';
         } catch {
-            status.textContent = 'Could not refresh updates. Try again.';
+            status.textContent = navigator.onLine ? 'Could not refresh updates. Try again.' : 'You’re offline. Reconnect to refresh updates.';
         } finally {
+            window.clearTimeout(timeout);
+            window.clearTimeout(loading);
+            skeleton.hidden = true;
+            results.hidden = false;
+            results.removeAttribute('aria-busy');
+            applyFilter(filter);
+            filter.disabled = false;
             refresh.disabled = false;
         }
     });
@@ -58,8 +93,10 @@
     const settings = document.getElementById('gpNotificationSettings');
     const notificationStatus = document.getElementById('gpNotificationSettingsStatus');
     function displayNotificationSettings(message) {
-        settings.hidden = false;
-        notificationStatus.textContent = message.opened === false
+        settings.hidden = message.supported === false;
+        notificationStatus.textContent = message.supported === false
+            ? 'Background call alerts are unavailable in this app build.'
+            : message.opened === false
             ? 'Open Settings → Apps → BCP Guardian → Notifications on your phone.'
             : message.enabled ? 'Android call notifications are allowed.' : 'Android call notifications are turned off.';
     }

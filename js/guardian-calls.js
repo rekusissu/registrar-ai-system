@@ -459,10 +459,32 @@
         if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
             throw new Error('Calls require a supported browser and a secure HTTPS connection.');
         }
+        const video = mode === 'video';
+        const devices = video ? ['microphone', 'camera'] : ['microphone'];
+        const policy = document.permissionsPolicy || document.featurePolicy;
+        const blocked = devices.filter(device => policy?.allowsFeature?.(device) === false);
+        if (blocked.length) {
+            throw new Error('This page’s permissions policy blocks the ' + blocked.join(' and ') + '. Open the Registrar site directly. If this persists, contact the administrator.');
+        }
         try {
-            return await navigator.mediaDevices.getUserMedia({audio: true, video: mode === 'video' ? {facingMode: 'user'} : false});
-        } catch {
-            throw new Error(mode === 'video' ? 'Allow microphone and camera access, or try a voice call.' : 'Allow microphone access to make this call.');
+            return await navigator.mediaDevices.getUserMedia({audio: true, video: video ? {facingMode: 'user'} : false});
+        } catch (error) {
+            const deviceNames = devices.join(' and ');
+            switch (error.name) {
+                case 'NotAllowedError':
+                case 'SecurityError':
+                    throw new Error(window.GuardianAndroid
+                        ? 'Open Android Settings → Apps → BCP Guardian → Permissions and allow the ' + deviceNames + '. Then try again.'
+                        : 'Open the site controls beside the address bar and allow the ' + deviceNames + '. If access is already allowed there, check the device’s privacy settings for your browser. Then try again.');
+                case 'NotFoundError':
+                case 'OverconstrainedError':
+                    throw new Error(video ? 'A microphone or camera is unavailable. Check your devices or try a voice call.' : 'No microphone was found. Connect or enable a microphone and try again.');
+                case 'NotReadableError':
+                case 'AbortError':
+                    throw new Error('The ' + deviceNames + ' could not start. Check the device connection and close other apps using it, then try again.');
+                default:
+                    throw new Error('The call could not access the ' + deviceNames + '. Try again.');
+            }
         }
     }
 
@@ -618,7 +640,7 @@
 
         function updateConfirmation() {
             start.textContent = mode.value === 'video' ? 'Start video call' : 'Start voice call';
-            start.disabled = recipient.disabled || !recipient.value;
+            start.disabled = actionPending || recipient.disabled || !recipient.value;
         }
 
         document.addEventListener('click', async event => {
@@ -668,13 +690,22 @@
         form.addEventListener('submit', async event => {
             event.preventDefault();
             if (!confirmation.open || !selection || start.disabled || call || actionPending) return;
-            const details = {mode: mode.value, guardian: recipient.value, student: selection.student};
-            confirmation.close();
+            const current = selection;
+            const details = {mode: mode.value, guardian: recipient.value, student: current.student};
             actionPending = true;
-            display('connecting', 'Preparing ' + details.mode + ' call…');
-            hangUp.disabled = true;
+            updateConfirmation();
+            recipient.disabled = mode.disabled = true;
+            feedback.textContent = details.mode === 'video' ? 'Checking microphone and camera access…' : 'Checking microphone access…';
             try {
-                local = await acquireMedia(details.mode);
+                const stream = await acquireMedia(details.mode);
+                if (!confirmation.open || selection !== current) {
+                    stream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+                local = stream;
+                confirmation.close();
+                display('connecting', 'Starting ' + details.mode + ' call…');
+                hangUp.disabled = true;
                 const result = await request('start', details);
                 call = result.call;
                 activeStudent = details.student;
@@ -682,9 +713,13 @@
                 display(call.state);
                 schedule(0);
             } catch (error) {
-                finish(error.message);
+                if (confirmation.open && selection === current) feedback.textContent = error.message;
+                else if (local) finish(error.message);
             } finally {
                 hangUp.disabled = actionPending = false;
+                if (selection === current) recipient.disabled = false;
+                mode.disabled = false;
+                updateConfirmation();
             }
         });
     }

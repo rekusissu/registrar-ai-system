@@ -2,14 +2,14 @@
 .gp-app {
     --app-blue:#115bd1;
     --app-ink:#10284e;
-    --app-outline:#a9c8f2;
-    --app-nav-height:65px;
+    --app-outline:#c9d9ee;
+    --app-nav-height:62px;
     background:#f4f8fe;
 }
 .gp-app .gp-shell {display:block;max-width:720px;margin:auto}
 .gp-app-header {
     position:relative;z-index:12;isolation:isolate;display:flex;align-items:center;gap:12px;
-    min-height:76px;padding:8px 14px;color:white;background:#084cba;
+    min-height:66px;padding:10px 14px;color:white;background:#084cba;
 }
 .gp-app-header::before {
     content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
@@ -19,13 +19,13 @@
         linear-gradient(105deg,#0344a5,#0a59cf 73%,#0a4db1);
 }
 .gp-app-brand-logo {
-    display:grid;place-items:center;flex:none;width:48px;height:48px;
+    display:grid;place-items:center;flex:none;width:42px;height:44px;
     border:1px solid #b4d6ff69;border-radius:13px;background:#9bcaff20;
 }
-.gp-app-brand-logo img {display:block;object-fit:contain}
+.gp-app-brand-logo img {display:block;width:27px;height:34px;object-fit:contain}
 .gp-app-brand-copy {min-width:0}
-.gp-app-header h1 {margin:0;color:white;font-size:1.43rem;line-height:1.05;letter-spacing:-.02em}
-.gp-app-header p {margin:4px 0 0;color:#eaf3ff;font-size:.73rem}
+.gp-app-header h1 {margin:0;color:white;font-size:clamp(1.1rem,5vw,1.37rem);line-height:1.12;letter-spacing:-.02em}
+.gp-app-header p {margin:3px 0 0;color:#eaf3ff;font-size:.73rem;line-height:1.25}
 .gp-app-header-link {
     display:grid;place-items:center;flex:none;width:44px;height:44px;margin-left:auto;
     border:1px solid #b4d6ff69;border-radius:12px;color:white;text-decoration:none;background:#9bcaff20;
@@ -50,8 +50,8 @@
 .gp-app #gpTrayEnd {position:relative;isolation:isolate;min-width:62px;color:#fff;background:none;border:0;font-size:.88rem}
 .gp-app #gpTrayEnd::before {content:"";position:absolute;inset:6px 0;z-index:-1;border-radius:9px;background:#bd2134}
 .gp-app .gp-student {
-    --app-portrait-width:clamp(90px,30.5vw,137px);
-    grid-template-columns:minmax(0,1fr);gap:0;margin:0 0 12px;padding:11px;
+    --app-portrait-width:clamp(58px,18vw,80px);
+    grid-template-columns:minmax(0,1fr);gap:0;margin:0 0 12px;padding:13px;
     border-color:var(--app-outline);background:linear-gradient(122deg,#fcfdff,#e7f1ff);box-shadow:none;
 }
 .gp-app .gp-student::before {
@@ -61,32 +61,31 @@
 .gp-app .gp-identity {gap:13px;align-items:center;padding-right:31px}
 .gp-app .gp-initials {width:var(--app-portrait-width);aspect-ratio:1 / 1.04;border-radius:12px;font-size:1.6rem;box-shadow:none;background:#dceafa;color:#245eab}
 .gp-app .gp-profile-copy {min-width:0}
-.gp-app .gp-student h2 {margin:0 0 4px;font-size:clamp(1.18rem,5.5vw,1.62rem);color:#101c35}
-.gp-app .gp-student p {margin:0;color:#203758;font-size:clamp(.75rem,3.7vw,.96rem);line-height:1.4}
+.gp-app .gp-student h2 {margin:0 0 4px;font-size:clamp(1.1rem,5vw,1.47rem);color:#101c35;overflow-wrap:anywhere}
+.gp-app .gp-student p {margin:0;color:#203758;font-size:.82rem;line-height:1.35;overflow-wrap:anywhere}
 .gp-app .gp-student .gp-standing {display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:3px 9px;font-size:.82rem}
 .gp-app .gp-standing::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .gp-enrollment-link,.gp-app-balance-link,.gp-app-tap-link {
-    position:absolute;right:1px;top:50%;transform:translateY(-50%);
-    width:44px;height:44px;display:grid;place-items:center;list-style:none;cursor:pointer;
-    color:#10284e;text-decoration:none;border-radius:8px;
+    position:absolute;inset:0;z-index:1;display:flex;align-items:center;justify-content:flex-end;
+    padding-inline-end:13px;color:#10284e;text-decoration:none;border-radius:inherit;
 }
-.gp-enrollment-link:hover,.gp-app-balance-link:hover,.gp-app-tap-link:hover {background:#e1edff}
-.gp-app .gp-at-a-glance {grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:10px;margin-bottom:12px;border:0;background:transparent;box-shadow:none}
+.gp-app :is(.gp-enrollment-link,.gp-app-balance-link,.gp-app-tap-link):focus-visible {outline-offset:-3px}
+.gp-app .gp-at-a-glance {grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch;gap:10px;margin-bottom:12px;border:0;background:transparent;box-shadow:none}
 .gp-app .gp-at-a-glance>div {
     grid-column:auto;min-height:70px;align-content:center;border:1px solid var(--app-outline);border-radius:12px;
-    padding:9px 29px 9px 10px;column-gap:8px;background:linear-gradient(135deg,#fcfdff,#edf5ff);
+    padding:10px 28px 10px 10px;column-gap:6px;background:#fff;
 }
 .gp-app .gp-at-a-glance>div::after {display:none}
-.gp-app .gp-at-a-glance .gp-symbol {width:32px;height:32px;align-self:center;background:transparent;color:var(--app-blue);font-size:1.36rem}
+.gp-app .gp-at-a-glance .gp-symbol {width:27px;height:30px;align-self:center;background:transparent;color:var(--app-blue);font-size:1.1rem}
 .gp-app .gp-at-a-glance h2 {font-size:.85rem;color:#324661}
-.gp-app .gp-at-a-glance strong {margin-top:3px;color:#111f36;font-size:clamp(.86rem,3.6vw,1.06rem)}
-.gp-app .gp-at-a-glance strong.gp-app-tap-time {font-size:clamp(.72rem,3.1vw,.92rem)}
+.gp-app .gp-at-a-glance strong {margin-top:2px;color:#111f36;font-size:.85rem;overflow-wrap:anywhere}
+.gp-app .gp-at-a-glance strong.gp-app-tap-time {font-size:.85rem}
 .gp-app .gp-at-a-glance p {font-size:.75rem}
 .gp-app .gp-content {grid-template-columns:minmax(0,1fr);gap:12px}
-.gp-app .gp-sheet {border-color:var(--app-outline);background:linear-gradient(120deg,#fcfdff,#f0f7fe);box-shadow:none;scroll-margin-top:12px}
+.gp-app .gp-sheet {border-color:var(--app-outline);background:#fff;box-shadow:none;scroll-margin-top:12px}
 .gp-app .gp-dashboard:has(.gp-call-tray:not([hidden])) .gp-sheet {scroll-margin-top:80px}
-.gp-app .gp-sheet-header {gap:9px;padding:4px 10px 4px 13px;background:linear-gradient(95deg,#f5faff,#e5f0fc)}
-.gp-app .gp-sheet-header h2 {font-size:1.22rem;color:#101c35}
+.gp-app .gp-sheet-header {gap:9px;padding:10px 12px;background:#edf4ff}
+.gp-app .gp-sheet-header h2 {font-size:1.1rem;color:#101c35}
 .gp-app .gp-sheet-header p {font-size:.77rem}
 .gp-app .gp-sheet-header .gp-symbol {flex:none;width:32px;height:32px;background:transparent;color:var(--app-blue);font-size:1.42rem}
 .gp-app-record-link {
@@ -136,8 +135,8 @@
 .gp-app-tabs a i {font-size:1.23rem}
 .gp-app-tabs a:hover,.gp-app-tabs a[aria-current] {background:#dfeeff;color:#0848ad}
 .gp-app-page {overflow:hidden}
-.gp-app-page-heading {padding:14px 15px;border-bottom:1px solid var(--app-outline);background:linear-gradient(110deg,#f9fcff,#e1efff)}
-.gp-app-page-heading h2 {margin:1px 0 3px;color:#10284e;font-size:1.32rem}
+.gp-app-page-heading {padding:13px 14px;border-bottom:1px solid var(--app-outline);background:#edf4ff}
+.gp-app-page-heading h2 {margin:0 0 2px;color:#10284e;font-size:1.18rem}
 .gp-app-page-heading p,.gp-app-page-block p {margin:4px 0 0;color:#385472;font-size:.86rem;overflow-wrap:anywhere}
 .gp-app-page-heading>a,.gp-app-inline-link {display:inline-flex;align-items:center;min-height:44px;color:#124ea5;font-size:.88rem;font-weight:700}
 .gp-app-directory {display:grid}
@@ -147,6 +146,21 @@
 }
 .gp-app-directory a:last-child {border-bottom:0}
 .gp-app-directory a:hover {background:#eaf3ff}
+.gp-app :is(a,button) {touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.gp-app :is(.gp-app-tabs a,.gp-app-directory a,.gp-app-header-link,.gp-enrollment-link,.gp-app-balance-link,.gp-app-tap-link) {transition:background-color 140ms ease,box-shadow 140ms ease}
+.gp-app :is(.gp-app-tabs a,.gp-app-directory a,.gp-enrollment-link,.gp-app-balance-link,.gp-app-tap-link):active {background-color:#bdd8ff55;box-shadow:inset 0 0 0 1px #8cb6f082}
+.gp-refresh-skeleton {display:grid;gap:9px;padding:14px}
+.gp-refresh-skeleton[hidden] {display:none}
+.gp-refresh-skeleton span {height:12px;border-radius:6px;background:#dae6f7}
+.gp-refresh-skeleton span:nth-child(2) {width:76%}
+.gp-refresh-skeleton span:nth-child(3) {width:51%}
+@media(prefers-reduced-motion:no-preference){
+    .gp-refresh-skeleton span {animation:gp-loading-pulse 1.25s ease-in-out infinite alternate}
+    @keyframes gp-loading-pulse {from{opacity:.55}to{opacity:1}}
+}
+@media(prefers-reduced-motion:reduce){
+    .gp-app :is(.gp-app-tabs a,.gp-app-directory a,.gp-app-header-link,.gp-enrollment-link,.gp-app-balance-link,.gp-app-tap-link){transition:none}
+}
 .gp-app-directory a>i:first-child {display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:#e0eeff;color:#1057bf}
 .gp-app-directory a>i:last-child {color:#38649a}
 .gp-app-directory strong,.gp-app-directory small {display:block}

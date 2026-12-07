@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/bcp_crest" android:width="47dp"
+        android:height="51dp" android:gravity="center" />
+</layer-list>
