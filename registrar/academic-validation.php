@@ -8,7 +8,16 @@ include __DIR__.'/../includes/header.php';include __DIR__.'/../includes/sidebar.
 .av-shell{max-width:1200px;margin:auto;padding:32px}.av-hero{background:linear-gradient(115deg,#eef5ff,#d7e7ff);border:1px solid #b9d0ff;border-radius:18px;padding:25px;display:flex;align-items:center;justify-content:space-between;gap:20px}.av-hero h1{font-size:27px;margin:5px 0}.av-hero p{color:#526b91;margin:8px 0}.av-board{margin-top:20px;border:1px solid #d1def3;border-radius:16px;background:white;overflow:hidden}.av-toolbar{padding:18px;background:#f5f8ff;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.av-toolbar input{flex:1;min-width:180px}.av-table{width:100%;border-collapse:collapse}.av-table th{background:#e2edff;color:#244474;text-align:left;font-size:12px;padding:14px}.av-table td{padding:16px 14px;border-bottom:1px solid #e7edf7;font-size:13px}.av-table small{display:block;color:#637998;margin-top:4px}.av-status{display:inline-block;border-radius:7px;padding:6px 9px;font-weight:700;background:#edf2fa;color:#52647f}.av-status.reviewed{background:#dcfce7;color:#166534}.av-status.needs_correction{background:#ffedd5;color:#9a3412}.av-status.incomplete{background:#fee2e2;color:#991b1b}.av-dialog{width:min(580px,calc(100vw - 32px));border:1px solid #c7d8f4;border-radius:18px;padding:24px;color:#17335d}.av-dialog::backdrop{background:#10234488;backdrop-filter:blur(4px)}.av-dialog h2{font-size:20px;margin-top:0}.av-dialog label{display:block;font-weight:600;margin:18px 0 7px}.av-dialog textarea{min-height:95px;resize:vertical}.av-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}@media(max-width:650px){.av-shell{padding:16px}.av-hero{align-items:flex-start;flex-direction:column}}
 </style>
 <main class="dashboard-main"><div class="av-shell">
-<header class="av-hero"><div><small>REGISTRAR / ACADEMIC RECORDS</small><h1>Academic Validation</h1><p>Review completeness, record corrections, and preserve the source grades.</p></div><a class="btn btn-light" href="academic-history.php">Academic history</a></header>
+<?php
+$header_title = $page_title;
+$header_subtitle = 'Academic records';
+$header_description = 'Review completeness, record corrections, and preserve the source grades.';
+$header_icon = 'fa-clipboard-check';
+$header_actions = <<<'HTML'
+<a class="btn btn-secondary" href="academic-history.php"><i class="fas fa-arrow-left" aria-hidden="true"></i> Academic history</a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 <section class="av-board"><div class="av-toolbar"><label for="avSearch">Find a record</label><input id="avSearch" class="form-control" placeholder="Student, program, or school year"><label for="avFilter">Review status</label><select id="avFilter" class="form-control"><option value="">All records</option><option value="pending">Pending review</option><option value="needs_correction">Needs correction</option><option value="incomplete">Incomplete</option><option value="reviewed">Reviewed</option></select><span id="avCount" role="status"></span></div><div class="table-responsive"><table class="av-table"><thead><tr><th>Student / program</th><th>Academic period</th><th>Validation</th><th>Latest review</th><th>Action</th></tr></thead><tbody id="avRows"><tr><td colspan="5">Loading records…</td></tr></tbody></table></div></section>
 <p style="color:#607696;font-size:13px">Correction remarks are recorded locally. Forwarding to Curriculum will be available when its integration is connected.</p>
 </div></main>

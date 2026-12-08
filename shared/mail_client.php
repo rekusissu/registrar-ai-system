@@ -441,6 +441,24 @@ function sendStudentWelcomeEmail(array $student, array $account, ?int $sentBy = 
     ];
 }
 
+/** Send the account credential only to the registered guardian address. */
+function sendGuardianAccountEmail(string $email, string $code, bool $recovery = false): bool
+{
+    if (!emailConfigured() || !filter_var($email, FILTER_VALIDATE_EMAIL)) return false;
+    $subject = $recovery ? 'Reset your BCP Guardian password' : 'Your BCP Guardian account';
+    $path = $recovery ? 'login.php?portal=guardian&recover=1' : 'login.php';
+    $link = e_(app_public_url($path));
+    $credential = $recovery ? 'Recovery code' : 'Temporary password';
+    $instruction = $recovery
+        ? 'Open the recovery form and enter your email and code to set a new password. The code expires in one hour.'
+        : 'Sign in with your email and temporary password. You will be asked to choose a new password. The temporary password expires in 24 hours.';
+    return sendEmail(['email' => $email], $subject,
+        '<p>Your BCP Guardian account uses <strong>' . e_($email) . '</strong>.</p>'
+        . '<p>' . $credential . ' <strong>' . e_($code) . '</strong></p>'
+        . '<p>' . $instruction . '</p><p><a href="' . $link . '">Open BCP Registrar</a></p>'
+        . '<p>If you did not expect this message, you can ignore it.</p>');
+}
+
 // ── Academic data helpers (shared by snapshot + transcript) ─────
 
 /** Terms (academic_history) with their subjects (academic_grades). */

@@ -439,14 +439,6 @@ $page_scripts = ['documents.js'];
 //
 // Fail with a sentence, not with a blank window.
 //
-// This branch exists because a blank 500 is not a bug report. The
-// registrar sees white, cannot tell what broke, and the only copy
-// of the reason is a line in a log file on a server they do not
-// have access to. A named cause and the command that fixes it is
-// something they can act on or forward.
-//
-// Still a 500 - the desk genuinely cannot do its job without these
-// rows - but an honest one.
 if ($deskLoadError !== null) {
     http_response_code(500);
     $page_title       = 'Document Requests';
@@ -455,7 +447,10 @@ if ($deskLoadError !== null) {
     $APP_ROOT         = '../';
     $ACTIVE_NAV       = 'documents';
     $extra_css        = ['documents.css'];
-    $deskErrorDetail  = $deskLoadError;
+    $header_title = $page_title;
+    $header_subtitle = 'Document services';
+    $header_description = $page_description;
+    $header_icon = 'fa-file-circle-check';
     unset($use_chart, $page_scripts);
     include '../includes/header.php';
     include '../includes/sidebar.php';
@@ -463,29 +458,11 @@ if ($deskLoadError !== null) {
     <link rel="stylesheet" href="../css/document-reference.css?v=20261117">
 <main class="dashboard-main document-workspace">
       <div class="dashboard-container">
-        <div class="panel" style="border:1px solid #fecaca;background:#fff;border-radius:16px;padding:26px 28px;box-shadow:0 8px 24px rgba(15,23,42,.045);max-width:760px">
-          <div style="display:flex;gap:14px;align-items:flex-start">
-            <i class="fa-solid fa-triangle-exclamation" style="font-size:26px;color:#dc2626;margin-top:2px"></i>
-            <div>
-              <h1 style="margin:0 0 8px;font-size:20px;font-weight:800;color:#7f1d1d">The desk could not load its requests</h1>
-              <p style="margin:0 0 14px;font-size:13px;line-height:1.6;color:#475569">
-                This is a database problem on the server, not something done wrong at this
-                terminal. The details are below and have also been written to
-                <code>logs/php_errors.log</code>.
-              </p>
-              <?php // The raw driver message, verbatim. It is the only thing
-                    // that identifies which column or table is missing, and
-                    // paraphrasing it is what turns a two-minute fix into an
-                    // afternoon. It carries no user data - only schema. ?>
-              <pre style="margin:0 0 16px;padding:12px 14px;background:#0f172a;color:#e2e8f0;border-radius:10px;font-size:12px;line-height:1.5;overflow-x:auto;white-space:pre-wrap"><?= htmlspecialchars($deskErrorDetail) ?></pre>
-              <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
-                Most likely this server is missing a database migration. Applying the ones
-                in <code>migrations/</code> fixes it at the source:
-              </p>
-              <pre style="margin:10px 0 0;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;font-size:12px;line-height:1.5;overflow-x:auto">mysql -u USER -p DB_NAME &lt; migrations/document_walkin_only.sql</pre>
-            </div>
-          </div>
-        </div>
+        <?php require __DIR__ . '/../includes/page-header.php'; ?>
+        <section class="panel" role="alert">
+            <h2>Document requests could not load</h2>
+            <p>Reload the workspace to try again. If the problem continues, contact your administrator.</p>
+        </section>
       </div>
     </main>
     <?php

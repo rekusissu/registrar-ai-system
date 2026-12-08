@@ -20,7 +20,7 @@
             url.searchParams.set('student_id', current.student);
             if (guardian) url.searchParams.set('guardian_id', guardian);
             current.saving = Boolean(formData);
-            status.textContent = formData ? 'Saving changes…' : 'Loading guardian access…';
+            status.textContent = formData ? 'Saving changes…' : 'Loading Guardian account…';
             status.classList.remove('gp-error');
             status.hidden = false;
             content.inert = true;
@@ -37,7 +37,7 @@
                 content.inert = false;
                 status.hidden = true;
                 if (formData) {
-                    const resultMessage = content.querySelector('[role="alert"], [role="status"]:not(.gp-access-copy-status), .gp-access-code h3');
+                    const resultMessage = content.querySelector('[role="alert"], [role="status"]');
                     if (resultMessage) {
                         resultMessage.tabIndex = -1;
                         resultMessage.focus();
@@ -47,7 +47,7 @@
                 }
             } catch {
                 if (controller.signal.aborted || state !== current) return;
-                status.textContent = formData ? 'The update could not be confirmed. Reopen portal access to check the current status.' : 'Guardian access could not be loaded. Close the dialog and try again.';
+                status.textContent = formData ? 'The update could not be confirmed. Reopen Guardian account to check the current status.' : 'Guardian access could not be loaded. Close the dialog and try again.';
                 status.classList.add('gp-error');
                 if (!formData) content.replaceChildren();
             } finally {
@@ -68,9 +68,11 @@
             portalAccess.showModal();
             loadAccess(guardian);
         };
-        container.addEventListener('click', event => {
+        document.addEventListener('click', event => {
             const trigger = event.target.closest('[data-gp-open-access]');
-            if (trigger) openPortalAccess({student: trigger.dataset.student, name: trigger.dataset.studentName, trigger});
+            if (trigger && (container.contains(trigger) || trigger.closest('#manageModal[open]'))) {
+                openPortalAccess({student: trigger.dataset.student, name: trigger.dataset.studentName, trigger});
+            }
         });
         portalAccess.addEventListener('cancel', event => {
             if (state?.saving) event.preventDefault();
@@ -90,26 +92,14 @@
             event.preventDefault();
             loadAccess(null, new FormData(event.target, event.submitter));
         });
-        content.addEventListener('click', async event => {
-            const copy = event.target.closest('[data-gp-copy-code]');
-            if (!copy) return;
-            const card = copy.closest('.gp-access-code');
-            const input = card.querySelector('input');
-            const feedback = card.querySelector('.gp-access-copy-status');
-            try {
-                await navigator.clipboard.writeText(input.value);
-                feedback.textContent = 'Code copied.';
-            } catch {
-                input.focus();
-                input.select();
-                feedback.textContent = 'Code selected. Copy it using your browser.';
-            }
-        });
         const legacyStudent = new URL(location.href).searchParams.get('portal_student');
         if (legacyStudent) {
-            const trigger = Array.from(container.querySelectorAll('[data-gp-open-access]'))
+            const trigger = Array.from(container.querySelectorAll('[data-manage-contacts]'))
                 .find(button => button.dataset.student === legacyStudent);
-            trigger?.click();
+            if (trigger) {
+                trigger.click();
+                document.getElementById('mgGuardianAccount')?.click();
+            }
         }
     }
     const endpoint = new URL(container.dataset.endpoint, location.href);
@@ -412,15 +402,24 @@
         camera.setAttribute('aria-pressed','false');
     }
 
+    let historyRequest = 0;
+    let historyFilter = 'all';
     async function refreshHistory() {
         const history = document.querySelector('[data-history-url]');
         if (!history) return;
         try {
-            const response = await fetch(history.dataset.historyUrl, {cache:'no-store'});
+            const request = ++historyRequest;
+            const url = new URL(history.dataset.historyUrl, location.href);
+            if (historyFilter === 'missed') url.searchParams.set('calls', 'missed');
+            const response = await fetch(url, {cache:'no-store'});
             if (!response.ok) return;
             const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
             const updated = doc.querySelector('[data-history-url]');
-            if (updated) history.replaceChildren(...updated.childNodes);
+            if (updated && request === historyRequest) {
+                const restoreFocus = history.contains(document.activeElement);
+                history.replaceChildren(...updated.childNodes);
+                if (restoreFocus) history.querySelector('[data-call-filter][aria-pressed=true]')?.focus();
+            }
         } catch {
             // Keep the current history visible if a refresh fails.
         }
@@ -428,6 +427,12 @@
 
     historyJump.addEventListener('click', () => dialog.close());
     if (!staff) {
+        container.querySelector('[data-history-url]')?.addEventListener('click', event => {
+            const filter = event.target.closest('[data-call-filter]');
+            if (!filter) return;
+            historyFilter = filter.dataset.callFilter;
+            refreshHistory();
+        });
         const shell = container.closest('.gp-shell');
         shell?.querySelectorAll('.gp-nav a[href="#call-history"], .gp-app-tabs a[href="#call-history"], .gp-history-link').forEach(link => {
             link.addEventListener('click', refreshHistory);
@@ -631,10 +636,12 @@
         const confirmation = document.getElementById('gpCallConfirm');
         const form = document.getElementById('gpConfirmForm');
         const recipient = document.getElementById('gpConfirmGuardian');
-        const mode = document.getElementById('gpConfirmMode');
+        const modes = document.getElementById('gpConfirmModes');
+        const mode = document.getElementById('gpConfirmMode') || form.elements.gpConfirmMode;
+        const modeControl = modes || mode;
+        const journal = document.getElementById('gpConfirmJournal');
         const studentName = document.getElementById('gpConfirmStudent');
         const feedback = document.getElementById('gpConfirmStatus');
-        const manage = document.getElementById('gpConfirmManage');
         const start = document.getElementById('gpConfirmStart');
         let selection = null;
 
@@ -652,8 +659,11 @@
             const current = {student: opener.dataset.student, name: opener.dataset.studentName, guardian: opener.dataset.guardian, trigger: opener};
             selection = current;
             studentName.textContent = opener.dataset.studentName;
-            manage.hidden = !portalAccess || !opener.hasAttribute('data-portal-manage');
             mode.value = opener.dataset.callMode || 'voice';
+            if (journal && opener instanceof HTMLAnchorElement) {
+                journal.href = opener.href;
+                journal.hidden = false;
+            }
             recipient.disabled = true;
             recipient.replaceChildren(new Option('Loading guardians…', ''));
             feedback.textContent = 'Checking activated guardian accounts…';
@@ -668,7 +678,7 @@
                 }
                 if (contacts.some(contact => String(contact.id) === opener.dataset.guardian)) recipient.value = opener.dataset.guardian;
                 recipient.disabled = !contacts.length;
-                feedback.textContent = contacts.length ? 'The guardian will be notified when you start the call.' : 'Grant portal access and have the guardian activate their account before calling.';
+                feedback.textContent = contacts.length ? 'The guardian will be notified when you start the call.' : 'Use Guardian account in Manage contacts to send setup instructions. The guardian must finish setup before receiving a call.';
                 updateConfirmation();
             } catch (error) {
                 if (!confirmation.open || selection !== current) return;
@@ -678,15 +688,10 @@
         });
 
         document.getElementById('gpConfirmCancel').addEventListener('click', () => confirmation.close());
-        manage.addEventListener('click', () => {
-            if (!selection || !openPortalAccess) return;
-            const selected = {...selection, guardian: recipient.value || selection.guardian};
-            confirmation.close();
-            openPortalAccess(selected);
-        });
         confirmation.addEventListener('close', () => { selection = null; });
         recipient.addEventListener('change', updateConfirmation);
-        mode.addEventListener('change', updateConfirmation);
+        modeControl.addEventListener('change', updateConfirmation);
+        document.getElementById('gpConfirmClose')?.addEventListener('click', () => confirmation.close());
         form.addEventListener('submit', async event => {
             event.preventDefault();
             if (!confirmation.open || !selection || start.disabled || call || actionPending) return;
@@ -694,7 +699,7 @@
             const details = {mode: mode.value, guardian: recipient.value, student: current.student};
             actionPending = true;
             updateConfirmation();
-            recipient.disabled = mode.disabled = true;
+            recipient.disabled = modeControl.disabled = true;
             feedback.textContent = details.mode === 'video' ? 'Checking microphone and camera access…' : 'Checking microphone access…';
             try {
                 const stream = await acquireMedia(details.mode);
@@ -718,7 +723,7 @@
             } finally {
                 hangUp.disabled = actionPending = false;
                 if (selection === current) recipient.disabled = false;
-                mode.disabled = false;
+                modeControl.disabled = false;
                 updateConfirmation();
             }
         });

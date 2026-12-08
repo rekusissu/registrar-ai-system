@@ -1,12 +1,21 @@
-<?php $history = $callHistory ?? guardianCallHistory($db, $account, (int) $student['id']); ?>
+<?php $history = $callHistory ?? guardianCallHistory($db, $account, (int) $student['id']);
+$missedOnly = $appLayout && ($missedOnly ?? false);
+if ($missedOnly) $history = array_filter($history, static fn($entry) => guardianCallOutcome($entry) === 'Missed');
+?>
 <section class="gp-sheet gp-history" id="call-history" aria-labelledby="gpHistoryTitle"
          data-history-url="?student=<?= (int) $student['id'] ?>&amp;view=call-history">
     <header class="gp-sheet-header">
         <span class="gp-symbol gp-symbol-violet" aria-hidden="true"><i class="fas fa-clock-rotate-left"></i></span>
         <div><h2 id="gpHistoryTitle">Call history</h2><p>Recent Registrar calls about <?= $esc($student['name']) ?>.</p></div>
     </header>
+    <?php if ($appLayout): ?>
+        <div class="gp-app-segments" role="group" aria-label="Filter calls">
+            <button type="button" data-call-filter="all" aria-pressed="<?= $missedOnly ? 'false' : 'true' ?>">All calls</button>
+            <button type="button" data-call-filter="missed" aria-pressed="<?= $missedOnly ? 'true' : 'false' ?>">Missed</button>
+        </div>
+    <?php endif; ?>
     <?php if (!$history): ?>
-        <p class="gp-empty">Previous calls will appear here.</p>
+        <p class="gp-empty"><?= $missedOnly ? 'No missed calls.' : 'Previous calls will appear here.' ?></p>
     <?php else: ?>
         <ol class="gp-history-list">
         <?php foreach ($history as $entry):

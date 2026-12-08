@@ -166,6 +166,9 @@ $header_actions     = '
     <a href="rfid-scan-logs.php" class="btn btn-secondary">
         <i class="fas fa-clock-rotate-left"></i> Scan Logs
     </a>
+    <a href="rfid-readers.php" class="btn btn-secondary">
+        <i class="fas fa-tower-broadcast" aria-hidden="true"></i> Card Readers
+    </a>
     <button class="btn btn-secondary" id="openRegisterModal" onclick="openRegisterModal()">
         <i class="fas fa-layer-group"></i> Register Cards
     </button>

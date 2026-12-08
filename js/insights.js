@@ -241,6 +241,10 @@
 
     // ─── Charts ─────────────────────────────────────────────────
     function renderCharts(data) {
+        if (typeof window.Chart !== 'function') {
+            document.getElementById('insChartUnavailable').hidden = false;
+            return;
+        }
         var charts = data.charts || {};
         var periodLabel = (data.period && data.period.label) || state.period.label;
 

@@ -138,9 +138,31 @@ function guardianLoginWithPasswordOrCode(Database $db, ?array $account, string $
     }
 }
 
+function guardianAuthorityReady(): bool
+{
+    return db_column_exists('guardian_portal_links', 'authorization_basis');
+}
+
+function guardianMinorSql(): string
+{
+    return 's.birth_date > CURRENT_DATE - INTERVAL 18 YEAR AND s.birth_date <= CURRENT_DATE';
+}
+
 function guardianActiveLinkSql(): string
 {
-    return "LOWER(TRIM(g.email)) = a.email AND COALESCE(s.status,'') <> 'archived'";
+    $identity = "LOWER(TRIM(g.email)) = a.email AND COALESCE(s.status,'') <> 'archived'";
+    if (!guardianAuthorityReady()) return $identity;
+    return $identity . " AND (l.authorization_basis IS NULL OR l.authorization_basis='student'
+        OR (l.authorization_basis='minor' AND " . guardianMinorSql() . '))';
+}
+
+function guardianTemporaryPasswordValid(?array $account, string $code): bool
+{
+    return $account && !$account['password_hash']
+        && preg_match('/^[a-f0-9]{32}$/D', $code)
+        && !empty($account['invite_hash'])
+        && hash_equals($account['invite_hash'], hash('sha256', $code))
+        && strtotime($account['invite_until'] ?? '') > time();
 }
 
 function guardianStudents(Database $db, int $account): array

@@ -1,11 +1,56 @@
-/* Only page headings: sidebar spacing belongs to main, never its child header. */
-body main.dashboard-main :is(.app-page-heading,.page-header.tw-page-hero){position:relative!important;inset:auto!important;float:none!important;transform:none!important;margin-left:0!important;margin-right:0!important;width:100%!important;max-width:100%!important;box-sizing:border-box;z-index:auto!important}
-body main.dashboard-main .app-page-heading{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap;background:linear-gradient(115deg,#f6fcff,#e1eeff)!important;border:1px solid #bdd4ef!important;border-radius:16px!important;padding:24px 26px!important;margin-top:0!important;margin-bottom:22px!important;box-shadow:0 3px 10px #163a6c0a}
-body main.dashboard-main .app-page-heading .title{flex:1 1 380px;min-width:0;margin:0!important;padding:0!important}
-body main.dashboard-main .app-page-heading h1{font-size:28px;color:#14365d;line-height:1.2;margin:7px 0 9px}
-body main.dashboard-main .app-page-heading p{color:#52688d;font-size:13px;line-height:1.5;margin:0}
-body main.dashboard-main .app-page-heading .page-kicker{color:#1762a7;font-size:11px;font-weight:750;letter-spacing:.7px}
-body main.dashboard-main .app-page-heading .header-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0;max-width:100%}
-body main.dashboard-main .app-page-heading:has(.tw-page-kicker) .page-kicker{display:none!important}
-body main.dashboard-main .app-page-heading.tw-page-hero{display:flex!important}.app-page-heading.tw-page-hero>.tw-page-kicker{flex-basis:100%}
-@media(max-width:768px){body main.dashboard-main .app-page-heading{padding:20px!important;gap:14px}body main.dashboard-main .app-page-heading .title{flex-basis:100%}body main.dashboard-main .app-page-heading h1{font-size:25px}}
+/* The Students masthead is shared by Registrar workspaces. */
+.workspace-heading {
+    box-sizing: border-box;
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 25px 27px;
+    border: 1px solid #c7d7fe;
+    border-radius: 19px;
+    background: linear-gradient(120deg, #eff6ff, #fff 68%);
+    box-shadow: 0 10px 30px rgb(37 99 235 / 8%);
+}
+.workspace-heading .workspace-heading-kicker {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 7px;
+    color: #1d4ed8;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+}
+.workspace-heading h1 {
+    margin: 0 0 5px;
+    color: #172554;
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -.03em;
+    text-wrap: balance;
+}
+.workspace-heading p {
+    max-width: 620px;
+    margin: 0;
+    color: #475569;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.workspace-heading-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border: 1px solid #d5e2f6;
+    border-radius: 14px;
+    background: #fff;
+}
+@media (max-width: 768px) {
+    .workspace-heading { padding: 21px 18px; border-radius: 16px; }
+    .workspace-heading h1 { font-size: 25px; }
+    .workspace-heading-actions :is(a, button) { min-height: 44px; }
+}

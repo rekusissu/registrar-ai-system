@@ -12,6 +12,8 @@ $guardianLogin = ($_GET['portal'] ?? '') === 'guardian';
 $guardianActivation = $guardianLogin && ($_GET['activate'] ?? '') === '1';
 $guardianRecovery = $guardianLogin && !$guardianActivation && ($_GET['recover'] ?? '') === '1';
 $guardianSetup = $guardianActivation || $guardianRecovery;
+$guardianSetupRequested = $guardianActivation && ($_GET['setup'] ?? '') === '1';
+$guardianForgot = $guardianLogin && !$guardianSetup && ($_GET['forgot'] ?? '') === '1';
 $guardianError = $guardianEmail = '';
 require_once __DIR__ . '/shared/guardian_portal.php';
 if ($guardianSetup) {
@@ -22,17 +24,28 @@ require_once __DIR__ . '/shared/csrf_guard.php';
 require_once __DIR__ . '/shared/config.php';
 
 header('Cache-Control: no-store');
+$guardianAccountSetup = $guardianSetupRequested ? ($_SESSION['guardian_account_setup'] ?? null) : null;
+if ($guardianSetupRequested) {
+    if (!is_array($guardianAccountSetup) || ($guardianAccountSetup['expires'] ?? 0) <= time()) {
+        unset($_SESSION['guardian_account_setup']);
+        header('Location: login.php?portal=guardian&timeout=1', true, 303);
+        exit;
+    }
+    $guardianEmail = $guardianAccountSetup['email'];
+}
 if ($guardianSetup) {
     require_once __DIR__ . '/shared/login_throttle.php';
     $ready = guardianPortalReady() && db_table_exists('login_attempts');
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         requireCsrf();
         $db = Database::getInstance();
-        $guardianEmail = strtolower(guardianText($_POST, 'username'));
+        $guardianEmail = $guardianAccountSetup['email'] ?? strtolower(guardianText($_POST, 'username'));
         $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
-        $code = strtolower(guardianText($_POST, 'activation'));
+        $code = $guardianAccountSetup['code'] ?? strtolower(guardianText($_POST, 'activation'));
         if (!$ready || !guardianLoginTransportAllowed()) {
             $guardianError = 'Guardian account setup is unavailable. Use the school’s secure portal address.';
+        } elseif ($guardianAccountSetup && hash_equals($code, $password)) {
+            $guardianError = 'Choose a password different from your temporary password.';
         } elseif (!filter_var($guardianEmail, FILTER_VALIDATE_EMAIL) ||
             strlen($guardianEmail) > 100 || strlen($password) > 72 || str_contains($password, "\0")
             || strlen($password) < 12 || !preg_match('/^[a-f0-9]{32}$/D', $code)) {
@@ -56,7 +69,7 @@ if ($guardianSetup) {
             }
         }
     }
-} elseif ($guardianLogin && guardianSessionHash() && guardianPortalReady() && guardianAccountId()) {
+} elseif ($guardianLogin && !$guardianForgot && guardianSessionHash() && guardianPortalReady() && guardianAccountId()) {
     header('Location: guardian-portal.php');
     exit;
 } elseif (!$guardianLogin && isLoggedIn()) {
@@ -67,6 +80,7 @@ if ($guardianSetup) {
 
 $timeout = isset($_GET['timeout']) ? true : false;
 
+$guardianAppLogin = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'BCPGuardianApp/1');
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -97,10 +111,17 @@ $timeout = isset($_GET['timeout']) ? true : false;
 
     <script src='js/csrf.js'></script>
 </head>
-<body>
+<body<?= $guardianAppLogin ? ' class="guardian-app-login"' : '' ?>>
 
 <main class="plate" id="plate">
   <div class="plate-body">
+    <?php if ($guardianAppLogin): ?>
+    <header class="guardian-login-hero">
+      <img src="assets/images/BCP_LOGO.png" alt="" width="37" height="42">
+      <h1>BCP Guardian</h1>
+      <p>Bestlink College of the Philippines</p>
+    </header>
+    <?php else: ?>
     <section class="plate-brand" aria-label="BCP Registrar System">
       <div class="brand-header">
         <img src="assets/images/BCP_LOGO.png" alt="Bestlink College crest" class="crest" width="64" height="72" />
@@ -110,17 +131,18 @@ $timeout = isset($_GET['timeout']) ? true : false;
         <h1>Your academic<br />journey, organized.</h1>
         <p>Secure access to records, documents,<br class="desktop-break" /> and student services.</p>
         <img class="brand-illustration" src="assets/login/bestlink-campus.png?v=1" alt="" width="1760" height="896" />
-        <ul class="services">
+      </div>
+      <ul class="services">
           <li><i class="fa-regular fa-rectangle-list" aria-hidden="true"></i><span>Student<br />records</span></li>
           <li><i class="fa-regular fa-file-lines" aria-hidden="true"></i><span>Document<br />requests</span></li>
           <li><i class="fa-solid fa-id-card" aria-hidden="true"></i><span>RFID<br />cards</span></li>
         </ul>
-      </div>
     </section>
+    <?php endif; ?>
     <section class="plate-form" id="plateForm" aria-labelledby="formTitle">
-      <p class="form-eyebrow">Office of the Registrar</p>
-      <h2 class="plate-title" id="formTitle"><?= $guardianRecovery ? 'Reset guardian password' : ($guardianActivation ? 'Activate guardian access' : 'Welcome back') ?></h2>
-      <p class="form-intro" id="formIntro"><?= $guardianSetup ? 'Use the one-time code provided by the Registrar.' : 'Sign in to access your account.' ?></p>
+      <?php if (!$guardianAppLogin): ?><p class="form-eyebrow">Office of the Registrar</p><?php endif; ?>
+      <h2 class="plate-title" id="formTitle"><?= $guardianRecovery ? 'Reset guardian password' : ($guardianAccountSetup ? 'Choose your password' : ($guardianActivation ? 'Activate guardian access' : 'Welcome back')) ?></h2>
+      <p class="form-intro" id="formIntro"><?= $guardianAccountSetup ? 'Choose a new password to finish setting up your Guardian account.' : ($guardianSetup ? 'Use the one-time code provided by the Registrar.' : ($guardianAppLogin ? 'Sign in to your guardian account.' : 'Sign in to access your account.')) ?></p>
 
         <?php if ($timeout): ?>
             <div class="auth-notice auth-error" id="timeoutMsg">
@@ -133,21 +155,22 @@ $timeout = isset($_GET['timeout']) ? true : false;
         <div class="auth-notice auth-success" id="authSuccess" style="display:none;" role="status" aria-live="polite"></div>
 
         <!-- STEP 1: ID / username + password -->
-        <form id="step1Form" class="auth-form" method="post" action="<?= $guardianSetup ? 'login.php?portal=guardian' . ($guardianRecovery ? '&amp;recover=1' : '&amp;activate=1') : 'login.php' ?>" <?= $guardianSetup ? 'data-guardian-setup' : 'novalidate' ?>>
+        <form id="step1Form" class="auth-form" method="post" action="<?= $guardianSetup ? 'login.php?portal=guardian' . ($guardianRecovery ? '&amp;recover=1' : '&amp;activate=1') . ($guardianAccountSetup ? '&amp;setup=1' : '') : 'login.php' ?>" <?= $guardianSetup ? 'data-guardian-setup' : 'novalidate' ?>>
             <?php if ($guardianSetup): ?>
                 <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8') ?>">
             <?php endif; ?>
             <div class="field">
-                <label for="credential"><?= $guardianSetup ? 'Email address' : 'ID number, username, or email' ?></label>
+                <label for="credential"><?= $guardianAppLogin ? 'Guardian email' : ($guardianSetup ? 'Email address' : 'ID number, username, or email') ?></label>
                 <div class="field-box">
                     <i class="fa-solid <?= $guardianSetup ? 'fa-envelope' : 'fa-id-badge' ?>" aria-hidden="true"></i>
                     <input type="<?= $guardianSetup ? 'email' : 'text' ?>" id="credential" autocomplete="username"
-                           placeholder="<?= $guardianSetup ? 'Enter your registered email' : 'Enter your ID, username, or email' ?>"
-                           name="username" spellcheck="false" autocapitalize="off" required
+                           placeholder="<?= $guardianAppLogin ? 'name@example.com' : ($guardianSetup ? 'Enter your registered email' : 'Enter your ID, username, or email') ?>"
+                           <?= $guardianAppLogin ? 'inputmode="email"' : '' ?>
+                           <?= $guardianAccountSetup ? 'readonly' : '' ?> name="username" spellcheck="false" autocapitalize="off" required
                            <?= $guardianSetup ? 'maxlength="100" value="' . htmlspecialchars($guardianEmail, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '"' : '' ?> />
                 </div>
             </div>
-            <?php if ($guardianSetup): ?>
+            <?php if ($guardianSetup && !$guardianAccountSetup): ?>
             <div class="field">
                 <label for="guardianActivationCode"><?= $guardianRecovery ? 'Recovery code' : 'Activation code' ?></label>
                 <div class="field-box">
@@ -170,11 +193,11 @@ $timeout = isset($_GET['timeout']) ? true : false;
                     <i class="fa-solid fa-lock" aria-hidden="true"></i>
                     <input type="text" id="password" data-masked="1"
                            autocomplete="<?= $guardianSetup ? 'new-password' : 'current-password' ?>" name="password"
-                           placeholder="<?= $guardianSetup ? 'Choose a password of at least 12 characters' : 'Enter your password' ?>"
+                           placeholder="<?= $guardianSetup ? 'Choose a password of at least 12 characters' : ($guardianAppLogin ? 'Enter password' : 'Enter your password') ?>"
                            <?= $guardianSetup ? 'maxlength="72" minlength="12"' : '' ?> required />
                     <button type="button" class="password-toggle-btn" id="togglePassword"
                             title="Show password" aria-label="Show password" aria-pressed="false">
-                        <i class="fa-solid fa-eye" aria-hidden="true"></i>
+                        <?php if ($guardianAppLogin): ?><span data-password-toggle-text>Show</span><?php else: ?><i class="fa-solid fa-eye" aria-hidden="true"></i><?php endif; ?>
                     </button>
                 </div>
             </div>
@@ -186,19 +209,10 @@ $timeout = isset($_GET['timeout']) ? true : false;
                 <button type="button" class="link-btn" id="forgotLink" <?= $guardianSetup ? 'hidden' : '' ?>>Forgot password?</button>
             </div>
             <button type="submit" class="btn-signin" id="btnSignin">
-                <i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i>
-                <?= $guardianRecovery ? 'Reset password' : ($guardianActivation ? 'Activate account' : 'Sign in') ?>
+                <?php if (!$guardianAppLogin): ?><i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i><?php endif; ?>
+                <?= $guardianRecovery ? 'Reset password' : ($guardianActivation ? ($guardianAccountSetup ? 'Save password and sign in' : 'Activate account') : 'Sign in') ?>
+                <?php if ($guardianAppLogin): ?><span aria-hidden="true">→</span><?php endif; ?>
             </button>
-            <?php if (!$guardianSetup): ?>
-            <div class="form-row login-setup-links">
-                <a class="link-btn" href="login.php?portal=guardian&amp;activate=1">Activate guardian account</a>
-                <a class="link-btn" href="login.php?portal=guardian&amp;recover=1">Use a guardian recovery code</a>
-            </div>
-            <?php endif; ?>
-
-
-
-
         </form>
 
         <!-- STEP 2: OTP -->
@@ -285,6 +299,27 @@ $timeout = isset($_GET['timeout']) ? true : false;
         </form>
       <div class="form-help"><a href="mailto:registrar@bestlink.edu.ph"><i class="fa-solid fa-headset" aria-hidden="true"></i><span>Contact the Registrar</span></a></div>
     </section>
+      <?php if (!$guardianAppLogin && !$guardianSetup && is_file(__DIR__ . '/assets/downloads/BCP-Guardian-1.3.apk')): ?>
+      <section class="guardian-download" aria-labelledby="guardianDownloadTitle">
+        <div class="guardian-download-main">
+          <div class="guardian-download-brand">
+            <span class="guardian-download-crest"><img src="assets/images/BCP_LOGO.png" width="24" height="28" alt=""></span>
+            <div>
+              <h3 id="guardianDownloadTitle">BCP Guardian</h3>
+              <p>Android app for parents and guardians</p>
+            </div>
+          </div>
+          <a class="guardian-download-button" href="assets/downloads/BCP-Guardian-1.3.apk" download>
+            <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+            Download APK
+          </a>
+        </div>
+        <figure class="guardian-download-qr">
+          <img src="assets/downloads/bcp-guardian-1.3-qr.png" width="105" height="105" alt="QR code for the BCP Guardian Android download">
+          <figcaption>Scan with your phone</figcaption>
+        </figure>
+      </section>
+      <?php endif; ?>
   </div>
 </main>
 <footer class="page-footer"><p>Bestlink College of the Philippines</p><a href="terms-and-conditions.php" id="tcLink" target="_blank" rel="noopener">Terms and conditions</a></footer>
@@ -397,15 +432,17 @@ if (togglePasswordBtn && passwordInput) {
 
         // Toggle icon
         const icon = this.querySelector('i');
+        const text = this.querySelector('[data-password-toggle-text]');
+        if (text) text.textContent = isMasked ? 'Hide' : 'Show';
         if (isMasked) {
-            icon.classList.remove('fa-eye');
-            icon.classList.add('fa-eye-slash');
+            icon?.classList.remove('fa-eye');
+            icon?.classList.add('fa-eye-slash');
             this.title = 'Hide password';
             this.setAttribute('aria-label', 'Hide password');
             this.setAttribute('aria-pressed', 'true');
         } else {
-            icon.classList.remove('fa-eye-slash');
-            icon.classList.add('fa-eye');
+            icon?.classList.remove('fa-eye-slash');
+            icon?.classList.add('fa-eye');
             this.title = 'Show password';
             this.setAttribute('aria-label', 'Show password');
             this.setAttribute('aria-pressed', 'false');
@@ -524,12 +561,15 @@ $('step1Form').addEventListener('submit', async function (e) {
     const credential = $('credential').value.trim();
     const password = $('password').value;
     const btn = $('btnSignin');
+    const buttonLabel = btn.innerHTML;
 
     $('authError').style.display = 'none';
     $('authSuccess').style.display = 'none';
 
     if (!credential || !password) {
-        showError('Enter your ID number, username, or email and your password.');
+        showError(document.body.classList.contains('guardian-app-login')
+            ? 'Enter your guardian email and password.'
+            : 'Enter your ID number, username, or email and your password.');
         return;
     }
 
@@ -538,7 +578,9 @@ $('step1Form').addEventListener('submit', async function (e) {
     setBusy(true);
     try {
         const data = await post('login', { username: credential, password });
-        if (data.success && data.data && data.data.step === 'complete') {
+        if (data.success && data.data?.step === 'guardian_setup') {
+            window.location.assign(data.data.redirect);
+        } else if (data.success && data.data && data.data.step === 'complete') {
             session.status = 'signed_in';
             // The pip goes green before the navigation, not after. The
             // redirect tears this document down, so anything set after
@@ -578,7 +620,7 @@ $('step1Form').addEventListener('submit', async function (e) {
         showError('Request failed. Please try again.');
     } finally {
         btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-arrow-right-to-bracket" aria-hidden="true"></i> Sign in';
+        btn.innerHTML = buttonLabel;
         setBusy(false);
     }
 });
@@ -657,6 +699,7 @@ $('forgotLink').addEventListener('click', function (e) {
     showForm('forgot');
     $('forgotEmail').focus();
 });
+if (new URLSearchParams(location.search).get('forgot') === '1') $('forgotLink').click();
 
 $('forgotForm').addEventListener('submit', async function (e) {
     e.preventDefault();
@@ -684,6 +727,8 @@ $('forgotForm').addEventListener('submit', async function (e) {
             if (data.data.otp) $('otp').value = data.data.otp;
             showForm('otp');
             $('otp').focus();
+        } else if (data.success && data.data?.step === 'email_sent') {
+            showSuccess(data.message);
         } else {
             showError(data.message || 'Unable to send reset code.');
         }

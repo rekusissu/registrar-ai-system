@@ -139,7 +139,7 @@ function requireRole($requiredRole) {
     if ($role === 'super_admin' || $role === $requiredRole || ($role === 'registrar_admin' && $requiredRole === 'staff')) {
         return;
     }
-    header('Location: dashboard.php?error=access_denied');
+    header('Location: ' . app_url('dashboard.php?error=access_denied'));
     exit;
 }
 /**
@@ -152,7 +152,7 @@ function requireStudent() {
     if ($role === 'super_admin' || $role === 'student') {
         return;
     }
-    header('Location: dashboard.php?error=access_denied');
+    header('Location: ' . app_url('dashboard.php?error=access_denied'));
     exit;
 }
 

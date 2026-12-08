@@ -38,15 +38,16 @@ include '../includes/sidebar.php';
 <main class="dashboard-main">
 <div class="dashboard-container">
 
-<header class="header">
-    <div class="title">
-        <h1>Document Archive</h1>
-        <p>Completed and processed document requests</p>
-    </div>
-    <div class="header-actions">
-        <a href="documents.php" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Back to Requests</a>
-    </div>
-</header>
+<?php
+$header_title = 'Document Archive';
+$header_subtitle = 'Document services';
+$header_description = 'Completed and processed document requests.';
+$header_icon = 'fa-file-lines';
+$header_actions = <<<'HTML'
+<a href="documents.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to requests</a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
 <div class="panel">
     <div class="table-responsive" style="overflow-x:auto;">

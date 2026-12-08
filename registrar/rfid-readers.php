@@ -25,13 +25,19 @@ include '../includes/sidebar.php';
 ?>
 <main class="dashboard-main">
 <div class="dashboard-container">
-<header class="header">
-<div class="title"><h1>Card Readers</h1><p>Manage RFID reader stations</p></div>
-<div class="header-actions">
-<a href="rfid-cards.php" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Back</a>
-<button class="btn btn-primary" onclick="openAddModal()"><i class="fas fa-plus"></i> Add Reader</button>
-</div>
-</header>
+<?php
+$header_title = $page_title;
+$header_subtitle = 'RFID setup';
+$header_description = 'Manage RFID reader stations.';
+$header_icon = 'fa-tower-broadcast';
+$header_actions = <<<'HTML'
+<a href="rfid-cards.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Cards</a>
+<a href="rfid-kiosk.php" class="btn btn-secondary"><i class="fas fa-display" aria-hidden="true"></i> Open campus scanner</a>
+<a href="rfid-test.php" class="btn btn-secondary"><i class="fas fa-vial" aria-hidden="true"></i> Test a scan</a>
+<button type="button" class="btn btn-primary" onclick="openAddModal()"><i class="fas fa-plus" aria-hidden="true"></i> Add reader</button>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
 <div class="panel">
 <div class="table-responsive" style="overflow-x:auto;">

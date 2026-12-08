@@ -14,16 +14,18 @@ $APP_ROOT = './'; $ACTIVE_NAV = 'dashboard'; $body_page = 'dashboard';
 $extra_css = ['queue.css','dashboard-modern.css'];
 $userName = $_SESSION['full_name'] ?? 'Registrar';
 $firstName = explode(' ', trim($userName))[0];
-$date = new DateTimeImmutable('now',new DateTimeZone('Asia/Manila'));
 include __DIR__ . '/includes/header.php';
 include __DIR__ . '/includes/sidebar.php';
 ?>
 <main class="dashboard-main" id="mainContent">
  <div class="overview">
-  <section class="ov-welcome" aria-labelledby="welcomeTitle">
-   <div class="ov-welcome-copy"><span class="ov-small-label">OFFICE OF THE REGISTRAR</span><h2 id="welcomeTitle">Welcome back, <?= e($firstName) ?>.</h2><p>Student records, document requests, and daily operations.<br>Everything you need to keep things moving.</p></div>
-   <img src="assets/dashboard/campus-photo.webp" width="1760" height="896" alt="" class="ov-campus" fetchpriority="low">
-  </section>
+  <?php
+$header_title = $page_title;
+$header_subtitle = 'Office of the Registrar';
+$header_description = 'Welcome back, ' . $firstName . '. Review student records, document requests, and daily operations.';
+$header_icon = 'fa-gauge-high';
+require __DIR__ . '/includes/page-header.php';
+?>
   <div id="dashboardError" class="ov-error" role="alert" hidden></div>
   <div class="ov-content-grid">
    <div class="ov-primary">

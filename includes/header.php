@@ -71,7 +71,7 @@ $__csrfToken = htmlspecialchars(csrfToken(), ENT_QUOTES, 'UTF-8');
 
     <link rel="stylesheet" href="<?= $APP_ROOT ?>css/contact-quality-light.css?v=20261123-2">
 
-    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/page-heading-fixes.css?v=20261123">
+    <link rel="stylesheet" href="<?= $APP_ROOT ?>css/page-heading-fixes.css?v=<?= filemtime(__DIR__ . '/../css/page-heading-fixes.css') ?>">
 
     <!-- Confirmation dialog (replaces native confirm) - MUST come before
          any page script that might call confirmAction() -->

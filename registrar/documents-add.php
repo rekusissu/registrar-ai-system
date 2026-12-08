@@ -59,15 +59,16 @@ include '../includes/sidebar.php';
 <main class="dashboard-main">
 <div class="dashboard-container">
 
-<header class="header">
-    <div class="title">
-        <h1>New Document Request</h1>
-        <p>File a request on behalf of a student who walked in or called.</p>
-    </div>
-    <div class="header-actions">
-        <a href="documents.php" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Back to requests</a>
-    </div>
-</header>
+<?php
+$header_title = 'New Document Request';
+$header_subtitle = 'Document services';
+$header_description = 'File a request on behalf of a student who walked in or called.';
+$header_icon = 'fa-file-lines';
+$header_actions = <<<'HTML'
+<a href="documents.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to requests</a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
 <?php // The one loud thing on the page is the fee, and it is stated as a
       // FACT about the request rather than a field to fill in. The clerk

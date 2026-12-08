@@ -486,6 +486,8 @@ body[data-page="insights"] .ins-workspace .ai-report-card .card-body { border-ra
             <?php endforeach; ?>
         </div>
 
+        <p id="insChartUnavailable" class="panel" role="status" hidden>Charts could not load. Summary totals and report controls are still available.</p>
+
         <!-- ── Student Population Overview ─────────────────────── -->
         <div class="ins-section-head"><h2>Student population</h2></div>
 

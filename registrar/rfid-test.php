@@ -83,7 +83,7 @@ include '../includes/sidebar.php';
     color: #2563eb;
     font-size: 32px;
 }
-.scanner-container h1 { font-size: 22px; font-weight: 700; color: #0f172a; margin: 0 0 6px; }
+.scanner-container h2 { font-size: 22px; font-weight: 700; color: #0f172a; margin: 0 0 6px; }
 .scanner-container .subtitle { color: #64748b; margin: 0 0 22px; font-size: 14px; }
 
 .scan-area { margin-bottom: 14px; }
@@ -196,24 +196,21 @@ include '../includes/sidebar.php';
 </style>
 
 <main class="dashboard-main">
-    <header class="header">
-        <div class="title">
-            <h1>RFID Scanner Test</h1>
-            <p>Simulate a 125kHz RFID card tap</p>
-        </div>
-        <div class="header-actions">
-            <a href="rfid-cards.php" class="btn btn-secondary">
-                <i class="fas fa-arrow-left"></i> Back to Cards
-            </a>
-            <a href="rfid-scan-logs.php" class="btn btn-secondary">
-                <i class="fas fa-clock-rotate-left"></i> Scan Logs
-            </a>
-        </div>
-    </header>
+    <?php
+$header_title = $page_title;
+$header_subtitle = 'RFID tools';
+$header_description = 'Simulate a 125 kHz RFID card tap.';
+$header_icon = 'fa-vial';
+$header_actions = <<<'HTML'
+<a href="rfid-readers.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Card Readers</a>
+<a href="rfid-scan-logs.php" class="btn btn-secondary"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i> Scan Logs</a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
     <div class="scanner-container">
         <div class="scanner-icon"><i class="fas fa-credit-card"></i></div>
-        <h1>RFID Scanner</h1>
+        <h2>RFID Scanner</h2>
         <p class="subtitle">Tap a card on the reader or enter UID manually</p>
 
         <form id="scanForm">

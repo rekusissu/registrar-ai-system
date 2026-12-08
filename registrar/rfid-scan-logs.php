@@ -168,16 +168,17 @@ body[data-page="scanlogs"] .dashboard-main{padding:24px clamp(18px,2.5vw,38px) 4
 </style>
 
 <main class="dashboard-main">
-    <header class="sl-head">
-        <div>
-            <div class="sl-kicker"><i class="fas fa-wave-square"></i> Access record</div>
-            <h1>Scan Logs</h1>
-            <p>Every RFID tap recorded at a reader, newest first. The latest 200 are kept here.</p>
-        </div>
-        <div class="header-actions">
-            <a href="rfid-cards.php" class="btn btn-secondary"><i class="fas fa-arrow-left"></i> Back to Cards</a>
-        </div>
-    </header>
+    <?php
+$header_title = $page_title;
+$header_subtitle = 'Access records';
+$header_description = 'Every RFID tap recorded at a reader, newest first. The latest 200 are kept here.';
+$header_icon = 'fa-wave-square';
+$header_actions = <<<'HTML'
+<a href="rfid-cards.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to Cards</a>
+<a href="rfid-readers.php" class="btn btn-secondary"><i class="fas fa-tower-broadcast" aria-hidden="true"></i> Card readers</a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
     <div class="sl-panel">
 

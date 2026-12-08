@@ -57,7 +57,7 @@ final class GuardianShell {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(SURFACE);
         View statusArea = new View(activity);
-        statusArea.setBackgroundColor(BLUE);
+        statusArea.setBackgroundColor(0xff102b55);
         root.addView(statusArea, new LinearLayout.LayoutParams(-1, 0));
 
         connection = new TextView(activity);

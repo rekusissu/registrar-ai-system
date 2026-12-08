@@ -5,12 +5,21 @@ if(!in_array(getCurrentUserRole(),['super_admin','registrar_admin','staff','acad
 $view=$_GET['view']??'dashboard';if(!in_array($view,['dashboard','students','masterlist','standing','analytics'],true))$view='dashboard';
 if ($view === 'masterlist') { header('Location: masterlist.php'); exit; }
 $titles=['dashboard'=>'Academic Dashboard','students'=>'Student Directory','masterlist'=>'Academic Masterlist','standing'=>'Student Standing','analytics'=>'Analytics and Reports'];
-$page_title=$titles[$view];$APP_ROOT='../';$ACTIVE_NAV=['dashboard'=>'dashboard','students'=>'students','masterlist'=>'masterlist','standing'=>'tracker','analytics'=>'dashboard'][$view];$extra_css=['academic-dashboard.css'];
+$page_title=$titles[$view];$APP_ROOT='../';$ACTIVE_NAV=['dashboard'=>'dashboard','students'=>'students','masterlist'=>'masterlist','standing'=>'tracker','analytics'=>'insights'][$view];$extra_css=['academic-dashboard.css'];
 include __DIR__.'/../includes/header.php';include __DIR__.'/../includes/sidebar.php';
 ?>
 <main class="dashboard-main"><div class="ac-workspace">
- <header class="ac-hero"><div><p class="ac-eyebrow"><?= getCurrentUserRole()==='department_head'?'DEPARTMENT / ACADEMIC RECORDS':'ACADEMIC RECORDS / WORKSPACE' ?></p><h1><?= htmlspecialchars($titles[$view]) ?></h1><p>Student records, academic completeness, and standing across your authorized programs.</p></div><a href="academic-history.php" class="btn btn-primary">Academic history <i class="fas fa-arrow-right" aria-hidden="true"></i></a></header>
- <nav class="ac-nav" aria-label="Academic workspace"><?php foreach($titles as $key=>$title): ?><a href="?view=<?= $key ?>" <?= $view===$key?'aria-current="page"':'' ?>><?= htmlspecialchars($title) ?></a><?php endforeach; ?></nav>
+ <?php
+$header_title = $page_title;
+$header_subtitle = 'Academic records';
+$header_description = 'Student records, academic completeness, and standing across your authorized programs.';
+$header_icon = 'fa-graduation-cap';
+$header_actions = <<<'HTML'
+<a href="academic-history.php" class="btn btn-secondary">Academic history <i class="fas fa-arrow-right" aria-hidden="true"></i></a>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
+ <nav class="ac-nav" aria-label="Academic workspace"><?php foreach($titles as $key=>$title): ?><a href="<?= $key === 'masterlist' ? 'masterlist.php' : '?view=' . $key ?>" <?= $view===$key?'aria-current="page"':'' ?>><?= htmlspecialchars($title) ?></a><?php endforeach; ?></nav>
  <div id="acError" class="ac-error" role="alert" hidden></div><div id="acScope" class="ac-scope" role="status">Loading authorized records…</div>
  <section class="ac-filters" aria-label="Academic period"><label for="acPeriod">Academic period<select id="acPeriod" class="form-control"></select></label><div><span class="ac-dot" aria-hidden="true"></span> Live database records <small id="acSync">Loading…</small></div><button id="acRefresh" class="btn btn-light" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button></section>
  <section class="ac-stats" aria-label="Academic overview"><div><span>Authorized students</span><strong id="acStudents">—</strong><small>Current student roster</small></div><div><span>Records received</span><strong id="acReceived">—</strong><small>Students with a term record</small></div><div><span>Awaiting records</span><strong id="acPending">—</strong><small>No record for this period</small></div><div><span>Need attention</span><strong id="acIncomplete">—</strong><small>Incomplete or correction requested</small></div></section>

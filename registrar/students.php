@@ -105,7 +105,7 @@ include '../includes/sidebar.php';
 $header_title       = 'Students';
 $header_subtitle    = 'STUDENT RECORDS';
 $header_description = 'Every enrolled record with year level, standing and record quality. Search, filter and update without leaving the page.';
-$header_icon        = 'fa-users';
+$header_icon        = 'fa-user-graduate';
 ?><style>
 /* ══════════════════════════════════════════════════════════════
    ENROL NEW STUDENT — redesigned record sheet
@@ -401,23 +401,6 @@ $header_icon        = 'fa-users';
 body[data-page="students"]{background:#f5f7fb;color:#0f172a}
 body[data-page="students"] .main{background:linear-gradient(180deg,#eef4ff 0,#f8faff 300px,#f8faff 100%)}
 
-/* ── Page header ───────────────────────────────────────────
-   Masthead only — every action moved to the action bar below,
-   so this is a single left-aligned block, not a flex row. */
-body[data-page="students"] .header{
-    display:block;margin:0 0 16px;padding:25px 27px;
-    border:1px solid #c7d7fe;border-radius:19px;
-    background:linear-gradient(120deg,#eff6ff,#fff 68%);
-    box-shadow:0 10px 30px rgba(37,99,235,.08);
-}
-body[data-page="students"] .header .title h1{
-    margin:0 0 5px;font-size:28px;line-height:1.1;letter-spacing:-.03em;color:#172554;
-}
-body[data-page="students"] .header .title p{margin:0;max-width:620px;font-size:12.5px;line-height:1.5;color:#64748b}
-body[data-page="students"] .stu-kicker{
-    display:flex;align-items:center;gap:7px;margin-bottom:7px;color:#1d4ed8;
-    font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;
-}
 /* ── Action bar ───────────────────────────────────────────
    Four header buttons split into two kinds of work, so they
    are grouped rather than lined up: intake creates records,
@@ -457,15 +440,6 @@ body[data-page="students"] .stu-trend i{font-size:9px}
 body[data-page="students"] .stu-trend.up{color:#15803d;background:#dcfce7}
 body[data-page="students"] .stu-trend.down{color:#b91c1c;background:#fee2e2}
 body[data-page="students"] .stu-trend.flat{color:#64748b;background:#f1f5f9}
-/* Inline meter next to the footer text. display:inline-block is
-   required — as a bare <span> the width is ignored and it renders
-   as a full-width rule sitting on top of the accent bar. */
-body[data-page="students"] .stu-meter{
-    display:inline-block;vertical-align:middle;flex:1 1 40px;min-width:34px;max-width:120px;
-    height:4px;border-radius:999px;background:#eef2f7;overflow:hidden;
-}
-body[data-page="students"] .stu-meter > i{display:block;height:100%;border-radius:999px}
-
 /* Search + Table container */
 body[data-page="students"] .search-table-container{
     background:#fff;border:1px solid #dbeafe;border-radius:16px;overflow:hidden;
@@ -697,8 +671,6 @@ select.form-control{cursor:pointer;appearance:auto;-webkit-appearance:auto;}
 body[data-page="students"] .stu-action-group{flex:1 1 100%}}
 @media(max-width:768px){
 .dashboard-main{margin-left:0;padding:16px;width:100%;max-width:100%}
-body[data-page="students"] .header{padding:21px 18px;border-radius:16px}
-body[data-page="students"] .header .title h1{font-size:25px}
 .search-bar{flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:10px}
 .search-bar .search-wrapper{flex:1 1 auto;min-width:0;max-width:100%;width:100%}
 .search-bar .search-actions{width:100%;height:auto;justify-content:flex-end;flex-wrap:wrap}
@@ -730,7 +702,7 @@ body[data-page="students"] .stu-legend-val{font-size:16px}
 <link rel="stylesheet" href="../css/receive-student-reference.css?v=20261122">
 <link rel="stylesheet" href="../css/student-modal-light.css?v=20261123">
 <main class="dashboard-main">
-<header class="header"><div class="title"><div class="stu-kicker"><i class="fas fa-user-graduate"></i> Student records</div><h1>Students</h1><p>Every enrolled record with year level, standing and record quality. Search, filter and update without leaving the page.</p></div></header>
+<?php require __DIR__ . '/../includes/page-header.php'; ?>
 
 <!-- Action bar: intake creates records, tools operate on the student list -->
 <section class="stu-actionbar" aria-label="Student actions">

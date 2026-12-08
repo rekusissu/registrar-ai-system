@@ -3,8 +3,12 @@
     function updateTabs() {
         const section = location.hash;
         const current = ['#call-history','#student-updates'].includes(section) ? section
-            : ['#academics','#events','#activity'].includes(section) ? '#academics'
-            : ['', '#overview'].includes(section) ? '#overview' : '#app-more';
+            : ['#academics','#document-progress','#activity'].includes(section) ? '#academics'
+            : ['', '#overview', '#student-details', '#shared-records'].includes(section) ? '#overview' : '#app-more';
+        document.querySelectorAll('.gp-records-heading a').forEach(link => {
+            if (link.hash === section) link.setAttribute('aria-current', 'page');
+            else link.removeAttribute('aria-current');
+        });
         tabs.forEach(tab => {
             if (tab.hash === current) tab.setAttribute('aria-current', 'page');
             else tab.removeAttribute('aria-current');
@@ -16,7 +20,7 @@
         if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const dashboard = document.querySelector('.gp-dashboard');
             dashboard?.getAnimations().forEach(animation => animation.cancel());
-            dashboard?.animate([{opacity:.72, transform:'translateY(4px)'},{opacity:1, transform:'none'}],
+            dashboard?.animate([{opacity:.74},{opacity:1}],
                 {duration:175, easing:'ease-out'});
         }
     });
@@ -35,7 +39,9 @@
         section.querySelector('[data-gp-filter-count]').textContent = count + (count === 1 ? ' result' : ' results');
         const empty = section.querySelector('[data-gp-filter-empty]');
         empty.hidden = count !== 0;
-        empty.textContent = select.value === 'all' ? 'Student updates will appear here.' : 'No updates match this filter.';
+        if (select.id === 'gpUpdateFilter') {
+            empty.textContent = select.value === 'all' ? 'Student updates will appear here.' : 'No updates match this filter.';
+        }
     }
 
     document.querySelectorAll('[data-gp-list-filter]').forEach(select => {
@@ -90,6 +96,64 @@
         }
     });
 
+    const offline = document.querySelector('.gp-offline');
+    function updateConnection() {
+        offline.hidden = navigator.userAgent.includes('BCPGuardianShell/') || navigator.onLine;
+    }
+    window.addEventListener('offline', updateConnection);
+    window.addEventListener('online', updateConnection);
+    updateConnection();
+
+    let touchStart;
+    document.addEventListener('touchstart', event => {
+        touchStart = event.touches.length === 1 && window.scrollY === 0 &&
+            !event.target.closest('input, select, textarea, dialog, .gp-app-tabs')
+            ? event.touches[0] : null;
+    }, {passive:true});
+    document.addEventListener('touchcancel', () => { touchStart = null; }, {passive:true});
+    document.addEventListener('touchend', event => {
+        const start = touchStart;
+        touchStart = null;
+        const end = event.changedTouches[0];
+        if (!start || !end || window.scrollY > 0 || !navigator.onLine ||
+            end.clientY - start.clientY < 100 || Math.abs(start.clientX - end.clientX) > 55 ||
+            document.querySelector('#gpCall[open], #gpCallTray:not([hidden])')) return;
+        if (location.hash === '#student-updates') refresh?.click();
+        else {
+            document.querySelector('.gp-refresh-banner').hidden = false;
+            window.setTimeout(() => location.reload(), 150);
+        }
+    }, {passive:true});
+
+    const preferences = document.querySelectorAll('[data-pref-tab]');
+    preferences.forEach(button => button.addEventListener('click', () => {
+        preferences.forEach(tab => {
+            tab.setAttribute('aria-pressed', String(tab === button));
+            document.getElementById(tab.getAttribute('aria-controls')).hidden = tab !== button;
+        });
+    }));
+    for (const [id, key] of [['gpTheme', 'guardianTheme'], ['gpHomeDensity', 'homeDensity'], ['gpTextSize', 'textSize']]) {
+        const select = document.getElementById(id);
+        const storageKey = 'bcp-guardian-' + key;
+        try {
+            const saved = localStorage.getItem(storageKey);
+            if (Array.from(select.options).some(option => option.value === saved)) select.value = saved;
+        } catch {
+            // The preferences remain usable for this visit.
+        }
+        document.documentElement.dataset[key] = select.value;
+        select.addEventListener('change', () => {
+            document.documentElement.dataset[key] = select.value;
+            const status = document.getElementById('gpPreferencesStatus');
+            try {
+                localStorage.setItem(storageKey, select.value);
+                status.textContent = 'Saved on this device.';
+            } catch {
+                status.textContent = 'Applied for this visit.';
+            }
+        });
+    }
+
     const settings = document.getElementById('gpNotificationSettings');
     const notificationStatus = document.getElementById('gpNotificationSettingsStatus');
     function displayNotificationSettings(message) {
@@ -113,6 +177,31 @@
         };
         window.GuardianAndroid.postMessage('ready');
     }
+
+    const signOutDialog = document.getElementById('gpSignOutConfirm');
+    let pendingSignOut;
+    let signOutConfirmed = false;
+    document.querySelectorAll('[data-gp-sign-out]').forEach(form => {
+        form.addEventListener('submit', event => {
+            if (signOutConfirmed) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            pendingSignOut = {form, button: event.submitter || form.querySelector('button')};
+            signOutDialog.querySelector('p').textContent = form.dataset.gpSignOut === 'other'
+                ? 'Your other sessions will end. This device will stay signed in.'
+                : 'You’ll need to sign in again to see student records and receive calls here.';
+            signOutDialog.returnValue = 'cancel';
+            signOutDialog.showModal();
+        });
+    });
+    signOutDialog.addEventListener('close', () => {
+        if (signOutDialog.returnValue === 'confirm' && pendingSignOut) {
+            signOutConfirmed = true;
+            pendingSignOut.form.requestSubmit(pendingSignOut.button);
+            signOutConfirmed = false;
+        }
+        pendingSignOut = null;
+    });
 
     const otherDevices = document.querySelector('[data-gp-other-devices]');
     const deviceStatus = document.getElementById('gpOtherDevicesStatus');

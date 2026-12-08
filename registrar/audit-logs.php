@@ -17,15 +17,16 @@ require __DIR__ . '/../includes/sidebar.php';
 ?>
 <main class="dashboard-main">
 <div class="dashboard-container uw-workspace" id="auditWorkspace">
-    <header class="uw-hero">
-        <span class="uw-emblem"><i class="fas fa-shield-halved" aria-hidden="true"></i></span>
-        <div class="uw-title">
-            <span>REGISTRAR / SYSTEM ACCOUNTABILITY</span>
-            <h1>Audit Logs</h1>
-            <p>Trace sign-ins, account changes, and other recorded registrar activity.</p>
-        </div>
-        <button class="btn btn-primary uw-add" id="auditRefresh" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
-    </header>
+    <?php
+$header_title = $page_title;
+$header_subtitle = 'System accountability';
+$header_description = 'Trace sign-ins, account changes, and other recorded registrar activity.';
+$header_icon = 'fa-shield-halved';
+$header_actions = <<<'HTML'
+<button class="btn btn-primary" id="auditRefresh" type="button"><i class="fas fa-rotate" aria-hidden="true"></i> Refresh</button>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
     <section class="uw-directory" aria-labelledby="auditTitle">
         <div class="uw-directory-head">

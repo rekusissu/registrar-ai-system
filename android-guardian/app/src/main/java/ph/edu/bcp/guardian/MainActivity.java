@@ -55,7 +55,7 @@ public final class MainActivity extends Activity {
         readCall(getIntent());
         web = new WebView(this);
         shell = new GuardianShell(this, web, () -> web.loadUrl(pageUrl));
-        web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " BCPGuardianApp/1 BCPGuardianShell/2");
+        web.getSettings().setUserAgentString(web.getSettings().getUserAgentString() + " BCPGuardianApp/1 BCPGuardianShell/3");
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
@@ -85,6 +85,11 @@ public final class MainActivity extends Activity {
                 if (!isPortal(destination) && !isGuardianLogin(destination)) return;
                 pageUrl = url;
                 shell.startLoading();
+            }
+
+            @Override public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                Uri destination = Uri.parse(url);
+                if (isPortal(destination) || isGuardianLogin(destination)) pageUrl = url;
             }
 
             @Override public void onPageCommitVisible(WebView view, String url) {

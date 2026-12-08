@@ -66,7 +66,7 @@ if ($action === 'login') {
         if (strlen($guardianEmail) <= 100 && filter_var($guardianEmail, FILTER_VALIDATE_EMAIL)
             && strlen($password) <= 72 && !str_contains($password, "\0") && guardianLoginTransportAllowed()
             && db_table_exists('login_attempts') && guardianPortalReady()) {
-            $guardian = $db->fetchOne('SELECT id,password_hash FROM guardian_portal_accounts WHERE email=?', [$guardianEmail]);
+            $guardian = $db->fetchOne('SELECT id,password_hash,invite_hash,invite_until FROM guardian_portal_accounts WHERE email=?', [$guardianEmail]);
             $guardianPasswordMatches = password_verify($password,
                 $guardian['password_hash'] ?? '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2uheWG/igi.');
             if ($guardianPasswordMatches && !empty($guardian['password_hash'])) {
@@ -78,6 +78,20 @@ if ($action === 'login') {
                     loginThrottleClear($credential, $clientIp);
                     sendResponse(true, 'Login successful.', ['step'=>'complete', 'redirect'=>'guardian-portal.php']);
                 }
+            }
+            if (!$userPasswordMatches && guardianTemporaryPasswordValid($guardian ?: null, $password)
+                && guardianStudents($db, (int) $guardian['id'])) {
+                session_write_close();
+                session_id('');
+                guardianStartSession();
+                session_regenerate_id(true);
+                $_SESSION['guardian_account_setup'] = [
+                    'email' => $guardianEmail, 'code' => $password, 'expires' => time() + 600,
+                ];
+                loginThrottleClear($credential, $clientIp);
+                sendResponse(true, 'Choose a new password.', [
+                    'step'=>'guardian_setup', 'redirect'=>'login.php?portal=guardian&activate=1&setup=1',
+                ]);
             }
         }
 
@@ -334,17 +348,25 @@ if ($action === 'forgot') {
         // this could match several accounts. Pick deterministically by oldest id
         // so the outcome cannot vary between requests.
         $user = $db->fetchOne("SELECT id, email, is_active FROM users WHERE email = ? ORDER BY id ASC LIMIT 1", [strtolower($email)]);
-        if (!$user) {
-            // Don't reveal whether an account exists.
-            sendResponse(false, 'If that email is registered, a reset code has been sent.');
+        $address = strtolower($email);
+        if (guardianLoginTransportAllowed() && strlen($address) <= 100 && filter_var($address, FILTER_VALIDATE_EMAIL)
+            && guardianPortalReady()) {
+            $guardian = $db->fetchOne('SELECT id,password_hash FROM guardian_portal_accounts WHERE email=?', [$address]);
+            if ($guardian && $guardian['password_hash'] && guardianStudents($db, (int) $guardian['id'])) {
+                $code = bin2hex(random_bytes(16));
+                $db->update('guardian_portal_accounts', [
+                    'invite_hash' => hash('sha256', $code), 'invite_until' => date('Y-m-d H:i:s', time() + 3600),
+                ], 'id=? AND password_hash=?', [$guardian['id'], $guardian['password_hash']]);
+                try {
+                    require_once __DIR__ . '/mail_client.php';
+                    sendGuardianAccountEmail($address, $code, true);
+                } catch (Throwable $failure) {
+                    error_log('Guardian recovery email failed: ' . get_class($failure));
+                }
+            }
         }
-        if (!$user['is_active']) {
-            sendResponse(false, 'If that email is registered, a reset code has been sent.');
-        }
-        if (!isValidEmail((string) ($user['email'] ?? ''))) {
-            // Portal account with no deliverable address. Same neutral
-            // message so this cannot be used to probe for real accounts.
-            sendResponse(false, 'If that email is registered, a reset code has been sent.');
+        if (!$user || !$user['is_active'] || !isValidEmail((string) ($user['email'] ?? ''))) {
+            sendResponse(true, 'If that email is registered, check your inbox for password reset instructions.', ['step'=>'email_sent']);
         }
 
         // Remember which account this session is legitimately working on,

@@ -30,7 +30,7 @@ if ($USER_ROLE === 'student') {
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-header">
         <div class="sidebar-logo">
-            <a href="<?= $APP_ROOT ?>dashboard.php" title="Go to Dashboard" class="sidebar-logo-link">
+            <a href="<?= $APP_ROOT ?><?= $USER_ROLE === 'student' ? 'student/dashboard.php' : 'dashboard.php' ?>" title="Go to Dashboard" class="sidebar-logo-link">
                 <img src="<?= $APP_ROOT ?>assets/images/BCP_LOGO.png" alt="BCP Logo" class="sidebar-logo-img"/><span class="sidebar-heading"><strong>Registrar AI System</strong><small>Student Records &amp; Registry</small></span>
             </a>
 
@@ -205,10 +205,10 @@ if ($USER_ROLE === 'student') {
 
         <?php if ($isAcadOrDeptHead): ?>
         <a href="<?= $APP_ROOT ?>registrar/academic-dashboard.php?view=students" class="sidebar-item <?= $ACTIVE_NAV === 'students' ? 'active' : '' ?>"><i class="fa-solid fa-user-graduate"></i><span class="sidebar-text">Students</span></a>
-        <a href="<?= $APP_ROOT ?>registrar/academic-dashboard.php?view=masterlist" class="sidebar-item <?= $ACTIVE_NAV === 'masterlist' ? 'active' : '' ?>"><i class="fa-solid fa-table-list"></i><span class="sidebar-text">Masterlist</span></a>
+        <a href="<?= $APP_ROOT ?>registrar/masterlist.php" class="sidebar-item <?= $ACTIVE_NAV === 'masterlist' ? 'active' : '' ?>"><i class="fa-solid fa-table-list"></i><span class="sidebar-text">Masterlist</span></a>
         <?php endif; ?>
         <?php if ($isAnyStaff): ?>
-        <a href="<?= $APP_ROOT ?>registrar/status-tracker.php" class="sidebar-item <?= $ACTIVE_NAV === 'tracker' ? 'active' : '' ?>">
+        <a href="<?= $APP_ROOT ?><?= $isAcadOrDeptHead ? 'registrar/academic-dashboard.php?view=standing' : 'registrar/status-tracker.php' ?>" class="sidebar-item <?= $ACTIVE_NAV === 'tracker' ? 'active' : '' ?>">
             <i class="fa-solid fa-arrows-rotate"></i>
             <span class="sidebar-text">Status Tracker</span>
         </a>
@@ -261,7 +261,7 @@ if ($USER_ROLE === 'student') {
 
         <a href="<?= $APP_ROOT ?>registrar/program-assignments.php" class="sidebar-item <?= $ACTIVE_NAV === 'program-assignments' ? 'active' : '' ?>" <?= $ACTIVE_NAV === 'program-assignments' ? 'aria-current="page"' : '' ?>><i class="fa-solid fa-user-check"></i><span class="sidebar-text">Program Assignments</span></a>
         <?php if ($USER_ROLE === 'registrar_admin'): ?>
-        <a href="<?= $APP_ROOT ?>registrar/audit-logs.php" class="sidebar-item"><i class="fa-solid fa-file-shield"></i><span class="sidebar-text">Registrar Activity</span></a>
+        <a href="<?= $APP_ROOT ?>registrar/audit-logs.php" class="sidebar-item <?= $ACTIVE_NAV === 'audit' ? 'active' : '' ?>"><i class="fa-solid fa-file-shield"></i><span class="sidebar-text">Registrar Activity</span></a>
         <a href="<?= $APP_ROOT ?>registrar/users.php" class="sidebar-item <?= $ACTIVE_NAV === 'users' ? 'active' : '' ?>"><i class="fa-solid fa-user-gear"></i><span class="sidebar-text">Staff Accounts</span></a>
         <?php endif; ?>
         <?php endif; ?>

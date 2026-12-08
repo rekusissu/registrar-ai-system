@@ -117,5 +117,100 @@ body{min-height:100vh;min-height:100dvh;padding:48px 24px 28px;display:flex;flex
  .form-help{margin-top:24px;padding-top:16px}
  .page-footer{font-size:13px}.page-footer p{margin-bottom:4px}
 }
-.login-setup-links { flex-wrap: wrap; justify-content: center; gap: 0 18px; }
-.login-setup-links a { display: inline-flex; align-items: center; }
+
+/* Guardian app sign-in uses the campus artwork with the shared login form. */
+body.guardian-app-login {
+    padding:0;gap:0;justify-content:flex-start;background:#f5f8fd;
+    --blue:#174d9f;--ink:#142743;--ink-2:#4d617f;--rule-2:#adc2e0;
+}
+.guardian-app-login .plate {width:100%;max-width:485px;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible}
+.guardian-app-login .plate-body {display:flex;flex-direction:column;gap:0}
+.guardian-login-hero {
+    display:flex;flex-direction:column;justify-content:flex-end;min-height:152px;padding:16px 17px;color:white;
+    background:linear-gradient(0deg,#0a1e42f0,#102f62b0 53%,#11264b4f),url('../dashboard/campus-photo.webp') center 47%/cover;
+}
+.guardian-login-hero img {width:37px;height:42px;object-fit:contain;background:white;border-radius:9px;padding:4px;margin-bottom:7px}
+.guardian-login-hero h1 {font-size:1.5rem;line-height:1.1;letter-spacing:-.035em}
+.guardian-login-hero p {margin-top:4px;color:#eef5ff;font-size:.77rem}
+.guardian-app-login .plate-form {padding:17px 17px 10px;background:transparent;border:0;border-radius:0;box-shadow:none}
+.guardian-app-login .plate-title {font-size:1.5rem;line-height:1.14;letter-spacing:-.04em;margin-bottom:5px}
+.guardian-app-login .form-intro {font-size:.82rem;margin-bottom:12px}
+.guardian-app-login .auth-form {gap:12px}
+.guardian-app-login .field {gap:4px}
+.guardian-app-login .field label {font-size:.8rem;font-weight:700}
+.guardian-app-login .field-box>i {display:none}
+.guardian-app-login .field-box input {height:46px;padding:0 11px;font-size:16px;border-radius:10px}
+.guardian-app-login .password-field input {padding-inline-end:65px}
+.guardian-app-login #togglePassword {width:51px;min-height:44px;font-size:.78rem;font-weight:700;color:var(--blue)}
+.guardian-app-login #step1Form .btn-signin {
+    min-height:46px;border-radius:10px;background:linear-gradient(110deg,#16479e,#225fca);
+    box-shadow:0 6px 13px #1957bc30;font-size:.9rem;font-weight:750;gap:5px;
+}
+.guardian-app-login #step1Form .btn-signin:disabled {opacity:.76}
+.guardian-app-login #step1Form .btn-signin:active:not(:disabled) {background:#123d8f}
+.guardian-app-login .link-btn {font-size:.78rem}
+.guardian-app-login .form-help {margin-top:9px;padding-top:0;border:0}
+.guardian-app-login .form-help a {font-size:.78rem}
+.guardian-app-login .page-footer {padding:0 17px 10px}
+.guardian-app-login .page-footer p {display:none}
+.guardian-app-login .page-footer a {min-height:44px;font-size:.75rem}
+
+/* Guardian download on the public sign-in form. */
+.guardian-download {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;
+    margin-top:18px;padding:13px 14px;border:1px solid #c6d8f1;border-radius:14px;
+    background:linear-gradient(115deg,#f7fbff,#edf4ff);
+}
+.guardian-download-main {display:grid;justify-items:start;gap:10px;min-width:0}
+.guardian-download-brand {display:flex;align-items:center;gap:8px;min-width:0}
+.guardian-download-crest {
+    display:grid;place-items:center;flex:none;width:37px;height:40px;border-radius:10px;
+    background:linear-gradient(145deg,#255cae,#102f65);
+}
+.guardian-download-crest img {display:block;object-fit:contain}
+.guardian-download h3 {margin:0;color:#153459;font-size:15px;line-height:1.3}
+.guardian-download p {margin:2px 0 0;color:#4b6384;font-size:12px;line-height:1.35}
+.guardian-download-button {
+    display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:44px;
+    padding:6px 12px;border:1px solid #afc8ed;border-radius:8px;background:#fff;
+    color:#17498d;font-size:13px;font-weight:750;text-decoration:none;
+}
+.guardian-download-button:hover {background:#e5efff;text-decoration:none}
+.guardian-download-qr {
+    display:grid;justify-items:center;gap:3px;margin:0;padding-inline-start:13px;
+    border-inline-start:1px solid #c6d8f1;color:#425f83;font-size:11px;font-weight:650;text-align:center;
+}
+.guardian-download-qr img {
+    display:block;width:105px;height:105px;object-fit:contain;background:white;
+    border:1px solid #d2dff2;border-radius:8px;
+}
+@media(min-width:901px) {
+    .plate-body:has(>.guardian-download) {
+        grid-template-rows:auto auto auto 1fr;
+        background:radial-gradient(ellipse at 5% 40%,#174eb4,transparent 76%),linear-gradient(135deg,#103b94,#061f5b);
+    }
+    .plate-body:has(>.guardian-download)>.plate-brand {display:contents}
+    .plate-body:has(>.guardian-download) :is(.brand-header,.brand-story,.services) {grid-column:1;color:#fff;margin-inline:25px}
+    .plate-body:has(>.guardian-download) .brand-header {grid-row:1;margin-top:26px}
+    .plate-body:has(>.guardian-download) .brand-story {grid-row:2}
+    .plate-body:has(>.guardian-download) .services {grid-row:4;align-self:end;margin-block:24px}
+    .plate-body:has(>.guardian-download)>.plate-form {grid-column:2;grid-row:1/-1;background:#fff}
+    .plate-body>.guardian-download {
+        grid-column:1;grid-row:3;margin:7px 25px 0;
+        border-color:#9bbff465;background:#b1d1fd18;
+    }
+    .plate-body>.guardian-download h3 {color:#fff}
+    .plate-body>.guardian-download p,.plate-body>.guardian-download .guardian-download-qr {color:#dceaff}
+    .plate-body>.guardian-download .guardian-download-qr {border-color:#9bbff465}
+}
+@media(max-width:900px) {
+    .plate-brand>.services {display:none}
+    body:not(.guardian-app-login) #credential {padding-inline-end:10px}
+    .plate-body>.guardian-download {margin-top:-9px}
+}
+
+@media(max-width:375px) {
+    .guardian-download {grid-template-columns:minmax(0,1fr)}
+    .guardian-download-main {justify-items:stretch}
+    .guardian-download-qr {padding:11px 0 0;border-inline-start:0;border-top:1px solid #c6d8f1}
+}

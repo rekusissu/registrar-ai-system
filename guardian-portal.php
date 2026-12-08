@@ -11,6 +11,7 @@ header('X-Robots-Tag: noindex');
 $ready = guardianPortalReady();
 $db = Database::getInstance();
 $appLayout = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'BCPGuardianApp/1');
+if ($appLayout) require __DIR__ . '/includes/guardian-app-icons.php';
 $postAction = $_SERVER['REQUEST_METHOD'] === 'POST' ? guardianText($_POST, 'action') : '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && $postAction === 'logout') {
     requireCsrf();
@@ -60,6 +61,7 @@ if (($_GET['view'] ?? '') === 'call-history') {
         exit;
     }
     session_write_close();
+    $missedOnly = ($_GET['calls'] ?? '') === 'missed';
     require __DIR__ . '/includes/guardian-call-history.php';
     exit;
 }
@@ -80,10 +82,12 @@ $terms = $calendar = $schoolNotices = $documentProgress = [];
 $canViewDocumentProgress = false;
 if ($student) {
     $activeLink = guardianActiveLinkSql();
-    $shareColumns = db_table_exists('guardian_portal_shares')
-        ? 'MAX(p.share_grades) AS grades, MAX(p.share_balance) AS balance'
-        : '0 AS grades, 0 AS balance';
-    $shareJoin = db_table_exists('guardian_portal_shares') ? 'LEFT JOIN guardian_portal_shares p ON p.guardian_id=g.id' : '';
+    $standardShare = guardianAuthorityReady() ? 'l.authorization_basis IS NOT NULL' : '0';
+    $hasLegacyShares = db_table_exists('guardian_portal_shares');
+    $legacyGrade = $hasLegacyShares ? 'COALESCE(p.share_grades,0)' : '0';
+    $legacyBalance = $hasLegacyShares ? 'COALESCE(p.share_balance,0)' : '0';
+    $shareColumns = "MAX(($standardShare) OR $legacyGrade) AS grades, MAX($legacyBalance) AS balance";
+    $shareJoin = $hasLegacyShares ? 'LEFT JOIN guardian_portal_shares p ON p.guardian_id=g.id' : '';
     $photoSelect = db_table_exists('documents') ? studentPhotoSelectSql() : 'NULL';
     $profile = $db->fetchOne("SELECT course,year_level,section,school_year,semester,status,$photoSelect AS photo_path
         FROM students s WHERE id=?", [$student['id']]);
@@ -122,11 +126,15 @@ if ($student) {
                 WHERE a.id=? AND s.id=? AND $activeLink)
             ORDER BY n.created_at DESC,n.id DESC LIMIT 20", [$student['id'], $account, $student['id']]);
     }
-    if (!$updatesOnly && db_table_exists('guardian_portal_document_shares') && db_table_exists('document_requests')) {
-        $documentAccess = "SELECT 1 FROM guardian_portal_document_shares d
-            JOIN guardian_portal_links l ON l.guardian_id=d.guardian_id AND l.account_id=d.account_id
+    if (!$updatesOnly && db_table_exists('document_requests')) {
+        $hasLegacyDocuments = db_table_exists('guardian_portal_document_shares');
+        $documentJoin = $hasLegacyDocuments
+            ? 'LEFT JOIN guardian_portal_document_shares d ON l.guardian_id=d.guardian_id AND l.account_id=d.account_id' : '';
+        $legacyDocument = $hasLegacyDocuments ? 'd.guardian_id IS NOT NULL' : '0';
+        $documentAccess = "SELECT 1 FROM guardian_portal_links l $documentJoin
             JOIN guardian_portal_accounts a ON a.id=l.account_id JOIN guardians g ON g.id=l.guardian_id
-            JOIN students s ON s.id=g.student_id WHERE a.id=? AND s.id=? AND $activeLink";
+            JOIN students s ON s.id=g.student_id WHERE a.id=? AND s.id=? AND $activeLink
+            AND (($standardShare) OR ($legacyDocument))";
         $canViewDocumentProgress = (bool) $db->fetchColumn($documentAccess . ' LIMIT 1', [$account, $student['id']]);
         if ($canViewDocumentProgress) {
             $documentProgress = $db->fetchAll("SELECT request_id,document_type,document_status,estimated_release_at
@@ -161,7 +169,7 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
 <link rel="stylesheet" href="css/users-workspace.css?v=<?= filemtime(__DIR__ . '/css/users-workspace.css') ?>">
 <link rel="stylesheet" href="css/guardian-portal.css?v=<?= filemtime(__DIR__ . '/css/guardian-portal.css') ?>">
-<?php if ($appLayout): ?><link rel="stylesheet" href="css/guardian-android.css?v=<?= filemtime(__DIR__ . '/css/guardian-android.css') ?>"><?php endif; ?>
+<?php if ($appLayout): ?><link rel="stylesheet" href="css/guardian-android.css?v=<?= filemtime(__DIR__ . '/css/guardian-android.css') ?>"><link rel="stylesheet" href="css/guardian-app-design.css?v=<?= filemtime(__DIR__ . '/css/guardian-app-design.css') ?>"><?php endif; ?>
 </head><body class="gp-page<?= $appLayout ? ' gp-app' : '' ?>">
 <a class="gp-skip" href="#overview">Skip to student overview</a>
 <div class="gp-shell">
@@ -169,7 +177,7 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
     <header class="gp-app-header">
         <span class="gp-app-brand-logo" aria-hidden="true"><img src="assets/images/BCP_LOGO.png" alt="" width="34" height="40"></span>
         <div class="gp-app-brand-copy"><h1>BCP Guardian</h1><p>Bestlink College of the Philippines</p></div>
-        <a class="gp-app-header-link" href="#app-settings" aria-label="Settings"><i class="fas fa-gear" aria-hidden="true"></i></a>
+        <a class="gp-app-header-link" href="#app-settings" aria-label="Settings"><?= guardianAppIcon('gear') ?></a>
     </header>
     <?php else: ?>
     <aside class="gp-rail">
@@ -203,6 +211,7 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
             <p id="gpTrayNotice" role="status" hidden></p>
         </div>
     <?php endif; ?>
+    <?php if ($appLayout): ?><p class="gp-refresh-banner" role="status" hidden>Refreshing portal…</p><p class="gp-offline" role="status" hidden><?= guardianAppIcon('wifi') ?> Connection lost. Showing the last loaded information.</p><?php endif; ?>
     <?php if (!$appLayout): require __DIR__ . '/includes/account-workspace-hero.php'; endif; ?>
     <?php if (!$students): ?><section class="gp-panel"><h2>No linked students</h2><p>Contact the Registrar to check your current access.</p></section>
     <?php else: ?>
@@ -213,24 +222,13 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
             </nav>
         <?php endif; ?>
         <?php if ($student): ?>
+        <?php if ($appLayout) require __DIR__ . '/includes/guardian-app-home.php'; ?>
+        <?php if (!$appLayout): ?>
         <section class="gp-student" aria-labelledby="gpStudentName">
             <div class="gp-identity">
-                <span class="gp-initials" aria-hidden="true"><?= $esc($initials ?: '·') ?>
-                    <?php if ($hasPhoto): ?><img data-guardian-portrait alt="" width="61" height="61" src="api/guardian-student-photo.php?student=<?= (int) $student['id'] ?>"><?php endif; ?>
-                </span>
-                <div class="gp-profile-copy">
-                    <?php if (!$appLayout): ?><p><?= $esc($student['student_number']) ?></p><?php endif; ?>
-                    <h2 id="gpStudentName"><?= $esc($student['name']) ?></h2>
-                    <p><?= $esc($profile['course'] ?: 'Program not on file') ?></p>
-                    <?php if ($appLayout): ?>
-                        <?php if ($student['student_number']): ?><p>Student No. <?= $esc($student['student_number']) ?></p><?php endif; ?>
-                        <span class="gp-standing" data-standing="<?= $esc($profile['status']) ?>"><?= $esc(studentStatusLabel($profile['status'])) ?></span>
-                    <?php endif; ?>
-                </div>
+                <span class="gp-initials" aria-hidden="true"><?= $esc($initials ?: '·') ?><?php if ($hasPhoto): ?><img data-guardian-portrait alt="" width="61" height="61" src="api/guardian-student-photo.php?student=<?= (int) $student['id'] ?>"><?php endif; ?></span>
+                <div class="gp-profile-copy"><p><?= $esc($student['student_number']) ?></p><h2 id="gpStudentName"><?= $esc($student['name']) ?></h2><p><?= $esc($profile['course'] ?: 'Program not on file') ?></p></div>
             </div>
-            <?php if ($appLayout): ?>
-            <a class="gp-enrollment-link" href="#student-details" aria-label="View student details"><i class="fas fa-chevron-right" aria-hidden="true"></i></a>
-            <?php else: ?>
             <span class="gp-standing" data-standing="<?= $esc($profile['status']) ?>"><?= $esc(studentStatusLabel($profile['status'])) ?></span>
             <dl>
                 <div><dt>Year level</dt><dd><?= $esc($profile['year_level'] ? ((int) $profile['year_level'] >= 11 ? 'Grade ' : 'Year ') . $profile['year_level'] : 'Not on file') ?></dd></div>
@@ -238,44 +236,32 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
                 <div><dt>School year</dt><dd><?= $esc($profile['school_year'] ?: 'Not on file') ?></dd></div>
                 <div><dt>Semester</dt><dd><?= $esc($profile['semester'] ?: 'Not on file') ?></dd></div>
             </dl>
-            <?php endif; ?>
         </section>
         <section class="gp-at-a-glance" aria-label="At a glance">
-            <div><span class="gp-symbol gp-symbol-blue" aria-hidden="true"><i class="fas fa-wallet"></i></span><h2><?= $appLayout ? 'Balance' : 'Account balance' ?></h2>
+            <div><span class="gp-symbol gp-symbol-blue" aria-hidden="true"><i class="fas fa-wallet"></i></span><h2>Account balance</h2>
                 <strong><?= $balance ? '₱' . number_format((float) $balance['balance'], 2) : ($sharing['balance'] ? 'No balance on file' : 'Sharing disabled') ?></strong>
-                <?php if ($appLayout): ?><a class="gp-app-balance-link" href="#student-balance" aria-label="View balance details"><i class="fas fa-chevron-right" aria-hidden="true"></i></a>
-                <?php else: ?>
-                    <p><?= $balance ? 'Recorded ' . $esc(date('M j, Y', strtotime($balance['updated_at']))) : 'Contact the Registrar for balance information.' ?></p>
-                <?php endif; ?>
+                <p><?= $balance ? 'Recorded ' . $esc(date('M j, Y', strtotime($balance['updated_at']))) : 'Contact the Registrar for balance information.' ?></p>
             </div>
-            <div><span class="gp-symbol gp-symbol-green" aria-hidden="true"><i class="fas <?= $appLayout ? 'fa-wifi' : 'fa-id-card' ?>"></i></span><h2><?= $appLayout ? 'Campus tap' : 'Latest campus tap' ?></h2>
-                <?php if ($appLayout): ?>
-                    <?php $latestTap = (int) ($events[0]['scanned_epoch'] ?? 0); ?>
-                    <strong class="gp-app-tap-time"><?= $latestTap ? $esc((date('Y-m-d', $latestTap) === date('Y-m-d') ? 'Today' : date('M j', $latestTap)) . ', ' . date('g:i A', $latestTap)) : 'No recent taps' ?></strong>
-                    <a class="gp-app-tap-link" href="#activity" aria-label="View campus activity"><i class="fas fa-chevron-right" aria-hidden="true"></i></a>
-                <?php else: ?>
-                    <strong><?= $events ? ($events[0]['event_type'] === 'entry' ? 'Entry tap' : 'Exit tap') : 'No recent taps' ?></strong>
-                    <p><?= $events ? $esc(date('M j · g:i A', (int) $events[0]['scanned_epoch'])) . ' · ' . $esc($events[0]['location'] ?: 'Campus gate') : 'Campus activity covers the past 30 days.' ?></p>
-                <?php endif; ?>
+            <div><span class="gp-symbol gp-symbol-green" aria-hidden="true"><i class="fas fa-id-card"></i></span><h2>Latest campus tap</h2>
+                <strong><?= $events ? ($events[0]['event_type'] === 'entry' ? 'Entry tap' : 'Exit tap') : 'No recent taps' ?></strong>
+                <p><?= $events ? $esc(date('M j · g:i A', (int) $events[0]['scanned_epoch'])) . ' · ' . $esc($events[0]['location'] ?: 'Campus gate') : 'Campus activity covers the past 30 days.' ?></p>
             </div>
-            <?php if (!$appLayout): ?>
-                <div><span class="gp-symbol gp-symbol-violet" aria-hidden="true"><i class="fas fa-phone"></i></span><h2>Registrar calls</h2><p role="status" id="gpAvailability">Keep the portal open to receive web calls.</p><a class="gp-history-link" href="#call-history">View call history</a></div>
-            <?php endif; ?>
+            <div><span class="gp-symbol gp-symbol-violet" aria-hidden="true"><i class="fas fa-phone"></i></span><h2>Registrar calls</h2><p role="status" id="gpAvailability">Keep the portal open to receive web calls.</p><a class="gp-history-link" href="#call-history">View call history</a></div>
         </section>
+        <?php endif; ?>
+        <?php if ($appLayout): ?>
+            <header class="gp-records-heading"><h2>Student records</h2><p><?= $esc($student['name']) ?></p>
+                <nav class="gp-app-segments" aria-label="Record categories">
+                    <a href="#academics">Grades</a><a href="#document-progress">Documents</a><a href="#activity">Campus taps</a>
+                </nav>
+            </header>
+        <?php endif; ?>
         <div class="gp-content">
         <section id="academics" class="gp-sheet gp-academics<?= $terms ? ' gp-has-grades' : '' ?>" aria-labelledby="gpAcademicsTitle">
             <header class="gp-sheet-header"><span class="gp-symbol gp-symbol-blue" aria-hidden="true"><i class="fas <?= $appLayout ? 'fa-chart-simple' : 'fa-book-open' ?>"></i></span><div><h2 id="gpAcademicsTitle"><?= $appLayout ? 'Grades' : 'Academic performance' ?></h2>
             <p><?= $sharing['grades'] ? 'Final ratings for terms accepted by the Registrar.' : 'The Registrar hasn’t enabled grade sharing for this student.' ?></p></div>
-            <?php if ($appLayout && $terms): ?><a class="gp-app-record-link" href="#academics" aria-label="View all grades"><i class="fas fa-chevron-right" aria-hidden="true"></i></a><?php endif; ?>
             </header>
             <?php if ($sharing['grades'] && !$terms): ?><p class="gp-empty">No accepted grades are available yet.</p><?php endif; ?>
-            <?php if ($appLayout && $terms): ?>
-                <dl class="gp-app-grade-preview">
-                    <?php foreach (array_slice($gradesByTerm[$terms[0]['id']] ?? [], 0, 2) as $grade): ?>
-                        <div><dt><?= $esc($grade['subject']) ?></dt><dd><?= $esc($grade['final_rating'] ?? '—') ?></dd></div>
-                    <?php endforeach; ?>
-                </dl>
-            <?php endif; ?>
             <?php foreach ($terms as $index => $term): ?>
                 <details <?= $index === 0 ? 'open' : '' ?>>
                     <summary><?= $esc(implode(' · ', array_filter([$term['semester'], $term['school_year']])) ?: 'Academic term') ?></summary>
@@ -332,13 +318,13 @@ $workspaceDescription = 'Review grades, school events, account balances, and cam
 </main>
 <?php if ($appLayout): ?>
     <nav class="gp-app-tabs" aria-label="App navigation">
-        <a href="#overview"><i class="fas fa-house" aria-hidden="true"></i>Home</a>
+        <a href="#overview"><?= guardianAppIcon('house') ?>Home</a>
         <?php if ($student): ?>
-        <a href="#student-updates"><i class="fas fa-clock-rotate-left" aria-hidden="true"></i>Updates</a>
-        <a href="#academics"><i class="far fa-rectangle-list" aria-hidden="true"></i>Records</a>
-        <a href="#call-history"><i class="fas fa-video" aria-hidden="true"></i>Calls</a>
+        <a href="#student-updates"><?= guardianAppIcon('clock-rotate-left') ?>Updates</a>
+        <a href="#academics"><?= guardianAppIcon('rectangle-list') ?>Records</a>
+        <a href="#call-history"><?= guardianAppIcon('video') ?>Calls</a>
         <?php endif; ?>
-        <a href="#app-more"><i class="fas fa-grip" aria-hidden="true"></i>More</a>
+        <a href="#app-more"><?= guardianAppIcon('grip') ?>More</a>
     </nav>
 <?php endif; ?>
 </div>

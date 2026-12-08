@@ -53,15 +53,16 @@ include '../includes/sidebar.php';
 <main class="dashboard-main">
 <div class="dashboard-container uw-workspace" id="staffDirectory">
 
-<header class="uw-hero">
-    <span class="uw-emblem" aria-hidden="true"><i class="fas fa-users-gear"></i></span>
-    <div class="uw-title">
-        <span>REGISTRAR / ACCOUNT MANAGEMENT</span>
-        <h1>Users</h1>
-        <p>Manage staff access and sign-in details.</p>
-    </div>
-    <button class="btn btn-primary uw-add" type="button" onclick="openAddModal()"><i class="fas fa-user-plus" aria-hidden="true"></i> Add user</button>
-</header>
+<?php
+$header_title = $page_title;
+$header_subtitle = 'Account management';
+$header_description = 'Manage staff access and sign-in details.';
+$header_icon = 'fa-users-gear';
+$header_actions = <<<'HTML'
+<button class="btn btn-primary" type="button" onclick="openAddModal()"><i class="fas fa-user-plus" aria-hidden="true"></i> Add user</button>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
 <div class="stu-strip uw-metrics stu-strip-3" role="group" aria-label="Filter accounts by status">
     <?php foreach ($quickFilters as [$key, $label, $count, $tone, $detail]): ?>

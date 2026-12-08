@@ -3,9 +3,10 @@
 -- Existing hosted records: apply the relevant additive migrations in migrations/.
 -- Health Record Log upgrades: apply migrations/student_health_log.sql, then migrations/student_health_workflow.sql.
 -- Guardian upgrades: apply migrations/guardian_contact_attempts.sql, migrations/guardian_portal.sql,
--- then migrations/guardian_dashboard.sql to add account, call, notice and sharing storage.
+-- migrations/guardian_dashboard.sql, and migrations/guardian_account_onboarding.sql.
 -- For installations older than November 13, apply migrations/deployment_upgrade_20261113.sql first.
--- Keeps only the requested owner account as super_admin; its existing password hash is preserved.
+-- Seeds the existing owner and four additional super admins. For an existing database, use
+-- migrations/super_admin_accounts.sql.
 -- Includes document catalog, departments and requirement definitions. No demo users/students,
 -- grades, requests, files, queue activity, login tokens, caches or operational audit history.
 -- Uploads are stored separately on disk. No database name/CREATE DATABASE required by hosting.
@@ -1056,6 +1057,13 @@ INSERT INTO `document_type_requirements` (`id`,`catalog_id`,`code`,`label`,`hint
 INSERT INTO `users` (`id`,`email`,`password_hash`,`full_name`,`role`,`rfid_uid`,`is_active`,`created_at`,`updated_at`,`student_id`,`department_id`,`username`,`login_attempts`,`locked_until`,`password_changed_at`,`email_bounced_at`,`email_bounce_reason`) VALUES
 ('3','roldantiu89@gmail.com','$2y$10$goIPlSwZLw21GfQLYBsoxOCwqaO86NGUssooNsG4FHGOi3IbFb6aO','Roldan Tiu','super_admin',NULL,'1','2026-07-07 14:42:45','2026-11-11 18:27:25',NULL,NULL,'ADM-002','0',NULL,NULL,NULL,NULL);
 
+-- Additional administrators sign in by email. They must set a password through Forgot password.
+INSERT INTO `users` (`email`,`password_hash`,`full_name`,`role`,`is_active`) VALUES
+('cammyshamel@gmail.com','!reset-required','cammyshamel','super_admin',1),
+('benjie.duque32@gmail.com','!reset-required','benjie.duque32','super_admin',1),
+('inventojossena@gmail.com','!reset-required','inventojossena','super_admin',1),
+('garzonjovan07@gmail.com','!reset-required','garzonjovan07','super_admin',1);
+
 CREATE TABLE IF NOT EXISTS student_kiosk_pins (
     student_id INT NOT NULL PRIMARY KEY,
     pin_hash VARCHAR(255) NOT NULL,
@@ -1108,6 +1116,7 @@ CREATE TABLE IF NOT EXISTS guardian_portal_accounts (
 CREATE TABLE IF NOT EXISTS guardian_portal_links (
     guardian_id INT NOT NULL PRIMARY KEY,
     account_id INT NOT NULL,
+    authorization_basis ENUM('minor','student') NULL DEFAULT NULL,
     granted_by INT NULL,
     granted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,

@@ -1,4 +1,4 @@
-<?php if ($canViewDocumentProgress):
+<?php if ($canViewDocumentProgress || $appLayout):
     $documentTypes = [
         'form137'=>'Form 137', 'good_moral'=>'Good Moral Certificate', 'transcript'=>'Transcript',
         'certificate'=>'Certificate', 'clearance'=>'Clearance', 'diploma'=>'Diploma',
@@ -7,10 +7,12 @@
 ?>
 <section id="document-progress" class="gp-sheet<?= $appLayout ? ' gp-app-page' : '' ?>" aria-labelledby="gpDocumentProgressTitle">
     <header class="<?= $appLayout ? 'gp-app-page-heading' : 'gp-sheet-header' ?>">
-        <?php if ($appLayout): ?><a href="#app-more">‹ More</a><?php endif; ?>
+
         <h2 id="gpDocumentProgressTitle">Document requests</h2>
     </header>
-    <?php if (!$documentProgress): ?>
+    <?php if (!$canViewDocumentProgress): ?>
+        <p class="gp-empty">The Registrar hasn’t enabled document sharing for this account.</p>
+    <?php elseif (!$documentProgress): ?>
         <p class="gp-empty">No submitted document requests yet.</p>
     <?php else: ?>
         <ul class="gp-notice-list">

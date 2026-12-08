@@ -15,12 +15,16 @@ include __DIR__ . '/../includes/sidebar.php';
 ?>
 <main class="dashboard-main">
 <div class="term-masterlist" id="termMasterlist" data-manage="<?= $manage ? '1' : '0' ?>">
-    <header class="tm-hero">
-        <div class="tm-hero-icon" aria-hidden="true"><i class="fas fa-table-list"></i></div>
-        <div><p class="tm-eyebrow">Office of the Registrar</p><h1>Student Masterlist</h1>
-        <p>Review the department roster and publish confirmed enrollments by academic period.</p></div>
-        <button class="btn btn-secondary" id="tmRefresh" type="button" disabled><i class="fas fa-rotate" aria-hidden="true"></i> Refresh roster</button>
-    </header>
+    <?php
+$header_title = 'Student Masterlist';
+$header_subtitle = 'Office of the Registrar';
+$header_description = 'Review the department roster and publish confirmed enrollments by academic period.';
+$header_icon = 'fa-table-list';
+$header_actions = <<<'HTML'
+<button class="btn btn-secondary" id="tmRefresh" type="button" disabled><i class="fas fa-rotate" aria-hidden="true"></i> Refresh roster</button>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
     <form class="tm-panel tm-period" id="tmPeriod">
         <h2>Academic period</h2>

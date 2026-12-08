@@ -2,36 +2,36 @@
 :is(#addModal,#editModal) .form-group{padding-top:2px}
 .sm-field-error{color:#b42318;font-size:11px;line-height:1.4;margin:7px 0 0;position:static}
 #addModal .sm-header .sm-header-actions .btn{background:#fff!important;color:#0755d9!important;border:1px solid #b8cff3!important}
-body #qualityModal .quality-topbar,body #manageModal .modal-header.mg-header,body #contactLogModal .modal-header,body #manageModal .tw-modal-head,body #contactLogModal .tw-modal-head{background:#fafcff!important;color:#0b1b4c!important;border-bottom:1px solid #dce7f7!important;padding:20px 24px!important}
-body #qualityModal .quality-topbar:before,body #qualityModal .quality-topbar:after,body :is(#manageModal,#contactLogModal) .tw-modal-head:before,body :is(#manageModal,#contactLogModal) .tw-modal-head:after{display:none!important}
-body #qualityModal .quality-topbar h2,body :is(#manageModal,#contactLogModal) .modal-header :is(h2,h3){color:#0b1b4c!important;font-size:25px!important}
-body #qualityModal .quality-kicker,body #qualityModal .quality-topbar p,body :is(#manageModal,#contactLogModal) :is(.tw-eyebrow,.tw-subtitle){color:#52688d!important}
+body #qualityModal .quality-topbar,body #manageModal.modal-overlay .modal-header.mg-header,body #contactLogModal .modal-header,body #manageModal.modal-overlay .tw-modal-head,body #contactLogModal .tw-modal-head{background:#fafcff!important;color:#0b1b4c!important;border-bottom:1px solid #dce7f7!important;padding:20px 24px!important}
+body #qualityModal .quality-topbar:before,body #qualityModal .quality-topbar:after,body :is(#manageModal.modal-overlay,#contactLogModal) .tw-modal-head:before,body :is(#manageModal.modal-overlay,#contactLogModal) .tw-modal-head:after{display:none!important}
+body #qualityModal .quality-topbar h2,body :is(#manageModal.modal-overlay,#contactLogModal) .modal-header :is(h2,h3){color:#0b1b4c!important;font-size:25px!important}
+body #qualityModal .quality-kicker,body #qualityModal .quality-topbar p,body :is(#manageModal.modal-overlay,#contactLogModal) :is(.tw-eyebrow,.tw-subtitle){color:#52688d!important}
 body #qualityModal .quality-shield{background:#0755d9;border-radius:13px;padding:9px;width:54px;height:58px;filter:none;box-sizing:border-box}
 body #qualityModal .quality-header-actions button{background:#fff;color:#0755d9;border:1px solid #b8cff3;border-radius:10px}body #qualityModal .quality-scan-status{color:#36547c;border-left-color:#c8dafa}
-body :is(#manageModal,#contactLogModal) .modal-content{border:1px solid #bdd4ff!important;border-radius:18px!important;background:#f5f8ff;overflow:hidden}
-body :is(#manageModal,#contactLogModal) :is(.tw-modal-icon,.modal-header h2>i){color:#0755d9!important}
-body :is(#manageModal,#contactLogModal) .modal-close{color:#10265c!important;background:transparent!important;border-color:#c8dafa!important}
-body :is(#manageModal,#contactLogModal) .modal-body{background:#f5f8ff;padding:20px!important}
-body :is(#manageModal,#contactLogModal) :is(.tw-contact-card,.gl-contact-summary){border:1px solid #bdd4ff;border-radius:15px;background:linear-gradient(120deg,#fff,#edf5ff)}
-body :is(#manageModal,#contactLogModal) :is(.form-control,.bcp-select-trigger){background:#fff;color:#10265c;border:1px solid #bdcee8;border-radius:9px;min-height:41px}
-body :is(#manageModal,#contactLogModal) label{color:#36547c}body :is(#manageModal,#contactLogModal) .modal-footer,body #qualityModal .quality-actions{background:#fafcff!important;border-top:1px solid #dce7f7!important;padding:16px 24px!important;gap:12px}
-body :is(#manageModal,#contactLogModal,#qualityModal) .btn-secondary{background:#f8fbff!important;color:#0755d9!important;border:1px solid #b8cff3!important;border-radius:10px;box-shadow:none!important}
-body :is(#manageModal,#contactLogModal,#qualityModal) .btn-primary{background:linear-gradient(110deg,#0071f6,#003ee1)!important;border-radius:10px}
-body :is(#manageModal,#contactLogModal) .form-control:focus-visible{outline:2px solid #168bff;outline-offset:-2px;box-shadow:none}
-@media(max-width:600px){body #qualityModal .quality-topbar,body :is(#manageModal,#contactLogModal) .modal-header{padding:15px!important}body #qualityModal .quality-topbar h2,body :is(#manageModal,#contactLogModal) .modal-header h2{font-size:20px!important}body :is(#manageModal,#contactLogModal) .modal-footer{flex-wrap:wrap}}
+body :is(#manageModal.modal-overlay,#contactLogModal) .modal-content{border:1px solid #bdd4ff!important;border-radius:18px!important;background:#f5f8ff;overflow:hidden}
+body :is(#manageModal.modal-overlay,#contactLogModal) :is(.tw-modal-icon,.modal-header h2>i){color:#0755d9!important}
+body :is(#manageModal.modal-overlay,#contactLogModal) .modal-close{color:#10265c!important;background:transparent!important;border-color:#c8dafa!important}
+body :is(#manageModal.modal-overlay,#contactLogModal) .modal-body{background:#f5f8ff;padding:20px!important}
+body :is(#manageModal.modal-overlay,#contactLogModal) :is(.tw-contact-card,.gl-contact-summary){border:1px solid #bdd4ff;border-radius:15px;background:linear-gradient(120deg,#fff,#edf5ff)}
+body :is(#manageModal.modal-overlay,#contactLogModal) :is(.form-control,.bcp-select-trigger){background:#fff;color:#10265c;border:1px solid #bdcee8;border-radius:9px;min-height:41px}
+body :is(#manageModal.modal-overlay,#contactLogModal) label{color:#36547c}body :is(#manageModal.modal-overlay,#contactLogModal) .modal-footer,body #qualityModal .quality-actions{background:#fafcff!important;border-top:1px solid #dce7f7!important;padding:16px 24px!important;gap:12px}
+body :is(#manageModal.modal-overlay,#contactLogModal,#qualityModal) .btn-secondary{background:#f8fbff!important;color:#0755d9!important;border:1px solid #b8cff3!important;border-radius:10px;box-shadow:none!important}
+body :is(#manageModal.modal-overlay,#contactLogModal,#qualityModal) .btn-primary{background:linear-gradient(110deg,#0071f6,#003ee1)!important;border-radius:10px}
+body :is(#manageModal.modal-overlay,#contactLogModal) .form-control:focus-visible{outline:2px solid #168bff;outline-offset:-2px;box-shadow:none}
+@media(max-width:600px){body #qualityModal .quality-topbar,body :is(#manageModal.modal-overlay,#contactLogModal) .modal-header{padding:15px!important}body #qualityModal .quality-topbar h2,body :is(#manageModal.modal-overlay,#contactLogModal) .modal-header h2{font-size:20px!important}body :is(#manageModal.modal-overlay,#contactLogModal) .modal-footer{flex-wrap:wrap}}
 /* Guardian contact dialogs use the same header, panels and controls as intake. */
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-header{display:flex;align-items:center;gap:20px;min-height:108px;background:#fafcff!important;border-bottom:1px solid #dce7f7!important;color:#10265c!important;padding:20px 24px!important}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .tw-head-symbol{display:grid;place-items:center;width:58px;height:58px;flex:0 0 58px;background:linear-gradient(135deg,#0767e6,#0045c2)!important;color:white!important;border:0!important;border-radius:15px;font-size:27px;box-shadow:none!important}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .tw-title-block{border-left:1px solid #c5d8fa;padding-left:20px;min-width:0;flex:1}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-header h2{color:#0b1b4c!important;font-size:24px!important;margin:3px 0 5px!important}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-header h2>i{display:none}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) :is(.tw-eyebrow,.tw-subtitle){color:#52688d!important}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-close{color:#10265c!important;background:transparent!important;flex:0 0 36px}
-body[data-page="guardians"] #manageModal .mg-tabs{display:flex;gap:5px;background:#edf5ff;border:1px solid #bdd4ff;border-radius:12px;padding:5px;margin-bottom:18px}
-body[data-page="guardians"] #manageModal .mg-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:11px 8px;border:0;border-radius:9px;background:transparent;color:#173b76;min-width:0;font-size:12px}
-body[data-page="guardians"] #manageModal .mg-tab.active{background:#0755d9!important;color:white!important;box-shadow:none}
-body[data-page="guardians"] #manageModal .mg-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;line-height:1;border-radius:50%;background:#dbeaff;color:#12447f}
-body[data-page="guardians"] #manageModal .mg-tabpane{background:white;border:1px solid #bdd4ff;border-radius:15px;padding:18px}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .form-control:focus{outline:2px solid #168bff;outline-offset:-2px;box-shadow:none}
-body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-footer{background:#fafcff!important;border-top:1px solid #dce7f7!important;padding:16px 24px!important}
-@media(max-width:600px){body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-header{gap:10px;padding:15px!important}body[data-page="guardians"] :is(#manageModal,#contactLogModal) .tw-head-symbol{width:40px;height:44px;flex-basis:40px;font-size:21px}body[data-page="guardians"] :is(#manageModal,#contactLogModal) .tw-title-block{padding-left:10px}body[data-page="guardians"] :is(#manageModal,#contactLogModal) .modal-header h2{font-size:19px!important}body[data-page="guardians"] #manageModal .mg-tabs{flex-wrap:wrap}body[data-page="guardians"] #manageModal .mg-tab{flex-basis:100%}}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-header{display:flex;align-items:center;gap:20px;min-height:108px;background:#fafcff!important;border-bottom:1px solid #dce7f7!important;color:#10265c!important;padding:20px 24px!important}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .tw-head-symbol{display:grid;place-items:center;width:58px;height:58px;flex:0 0 58px;background:linear-gradient(135deg,#0767e6,#0045c2)!important;color:white!important;border:0!important;border-radius:15px;font-size:27px;box-shadow:none!important}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .tw-title-block{border-left:1px solid #c5d8fa;padding-left:20px;min-width:0;flex:1}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-header h2{color:#0b1b4c!important;font-size:24px!important;margin:3px 0 5px!important}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-header h2>i{display:none}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) :is(.tw-eyebrow,.tw-subtitle){color:#52688d!important}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-close{color:#10265c!important;background:transparent!important;flex:0 0 36px}
+body[data-page="guardians"] #manageModal.modal-overlay .mg-tabs{display:flex;gap:5px;background:#edf5ff;border:1px solid #bdd4ff;border-radius:12px;padding:5px;margin-bottom:18px}
+body[data-page="guardians"] #manageModal.modal-overlay .mg-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:11px 8px;border:0;border-radius:9px;background:transparent;color:#173b76;min-width:0;font-size:12px}
+body[data-page="guardians"] #manageModal.modal-overlay .mg-tab.active{background:#0755d9!important;color:white!important;box-shadow:none}
+body[data-page="guardians"] #manageModal.modal-overlay .mg-count{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 5px;line-height:1;border-radius:50%;background:#dbeaff;color:#12447f}
+body[data-page="guardians"] #manageModal.modal-overlay .mg-tabpane{background:white;border:1px solid #bdd4ff;border-radius:15px;padding:18px}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .form-control:focus{outline:2px solid #168bff;outline-offset:-2px;box-shadow:none}
+body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-footer{background:#fafcff!important;border-top:1px solid #dce7f7!important;padding:16px 24px!important}
+@media(max-width:600px){body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-header{gap:10px;padding:15px!important}body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .tw-head-symbol{width:40px;height:44px;flex-basis:40px;font-size:21px}body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .tw-title-block{padding-left:10px}body[data-page="guardians"] :is(#manageModal.modal-overlay,#contactLogModal) .modal-header h2{font-size:19px!important}body[data-page="guardians"] #manageModal.modal-overlay .mg-tabs{flex-wrap:wrap}body[data-page="guardians"] #manageModal.modal-overlay .mg-tab{flex-basis:100%}}

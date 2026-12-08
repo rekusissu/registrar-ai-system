@@ -1,4 +1,11 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/bcp_crest" android:width="47dp"
-        android:height="51dp" android:gravity="center" />
+    <item android:width="49dp" android:height="49dp" android:gravity="center">
+        <shape android:shape="rectangle">
+            <corners android:radius="14dp" />
+            <stroke android:width="1dp" android:color="#66BAD6FF" />
+        </shape>
+    </item>
+    <item android:width="35.27dp" android:height="38dp" android:gravity="center">
+        <bitmap android:src="@drawable/bcp_crest" android:gravity="fill" android:filter="true" />
+    </item>
 </layer-list>

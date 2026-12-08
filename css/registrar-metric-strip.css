@@ -1,4 +1,4 @@
-/* Summary strip shared by Students and Users. */
+/* Summary strip shared by registrar directories. */
 .stu-strip{
     display:grid;grid-template-columns:repeat(4,minmax(0,1fr));
     margin:0 0 16px;background:#fff;border:1px solid #dbeafe;border-radius:16px;
@@ -27,6 +27,12 @@
     display:flex;align-items:center;gap:6px;margin-top:9px;padding-top:8px;
     border-top:1px solid #f1f5f9;font-size:11px;color:#64748b;line-height:1.4;
 }
+
+.stu-metric .stu-meter{
+    display:inline-block;vertical-align:middle;flex:1 1 40px;min-width:34px;max-width:120px;
+    height:4px;border-radius:999px;background:#eef2f7;overflow:hidden;
+}
+.stu-metric .stu-meter > i{display:block;height:100%;border-radius:999px}
 
 @media (max-width: 992px) {
     .stu-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

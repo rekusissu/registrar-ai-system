@@ -49,7 +49,7 @@ if ($idStudentIds) {
 
 $page_title = 'Student IDs';
 $APP_ROOT = '../';
-$ACTIVE_NAV = 'studentids';
+$ACTIVE_NAV = 'rfid';
 include '../includes/header.php';
 include '../includes/sidebar.php';
 ?>
@@ -61,6 +61,8 @@ include '../includes/sidebar.php';
 .idtype-chip { display:inline-block; padding:3px 10px; border-radius:999px; font-size:11px; font-weight:600; background:#eef4ff; color:#2563eb; }
 .qr-thumb { width:36px; height:36px; border:1px solid #e2e8f0; border-radius:8px; object-fit:contain; background:white; cursor:pointer; transition:transform .15s,box-shadow .15s; }
 .qr-thumb:hover { transform:scale(1.15); box-shadow:0 2px 8px rgba(37,99,235,.2); }
+.qr-thumb-trigger { border:0; background:none; padding:0; cursor:pointer; }
+.qr-thumb-unavailable { color:#475569; font-size:12px; }
 #qrModalOverlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); backdrop-filter:blur(4px); z-index:10000; align-items:center; justify-content:center; }
 #qrModalOverlay.active { display:flex; }
 #qrModalOverlay .qr-modal-box { background:#fff; border-radius:18px; padding:24px; text-align:center; max-width:320px; width:90%; box-shadow:0 24px 60px rgba(0,0,0,.25); animation:modalSlide .25s ease; }
@@ -139,15 +141,17 @@ include '../includes/sidebar.php';
 </style>
 
 <main class="dashboard-main">
-    <header class="header">
-        <div class="title">
-            <h1>Student IDs</h1>
-            <p>Issue and manage student ID cards with QR codes</p>
-        </div>
-        <div class="header-actions">
-            <button class="btn btn-primary" onclick="openAdd()"><i class="fas fa-plus"></i> Issue ID</button>
-        </div>
-    </header>
+    <?php
+$header_title = $page_title;
+$header_subtitle = 'Student credentials';
+$header_description = 'Issue and manage student ID cards with QR codes.';
+$header_icon = 'fa-id-card';
+$header_actions = <<<'HTML'
+<a href="rfid-cards.php" class="btn btn-secondary"><i class="fas fa-arrow-left" aria-hidden="true"></i> Back to RFID Cards</a>
+<button type="button" class="btn btn-primary" onclick="openAdd()"><i class="fas fa-plus" aria-hidden="true"></i> Issue ID</button>
+HTML;
+require __DIR__ . '/../includes/page-header.php';
+?>
 
     <div class="ids-toolbar">
         <div class="ids-search">
@@ -172,7 +176,9 @@ include '../includes/sidebar.php';
         <tbody>
             <?php if (empty($ids)): ?>
                 <tr><td colspan="8" style="text-align:center;padding:30px;color:#94a3b8;">No student IDs issued yet.</td></tr>
-            <?php else: foreach ($ids as $i): ?>
+            <?php else: foreach ($ids as $i):
+                $storedQr = resolveStudentQrUrl($i['qr_code_path'] ?? '', $APP_ROOT);
+            ?>
                 <tr data-id="<?= (int)$i['id'] ?>"
                     data-student-id="<?= (int)$i['student_id'] ?>"
                     data-number="<?= htmlspecialchars($i['student_number'], ENT_QUOTES) ?>"
@@ -182,10 +188,7 @@ include '../includes/sidebar.php';
                     data-issued="<?= htmlspecialchars($i['issue_date'] ?? '', ENT_QUOTES) ?>"
                     data-expiry="<?= htmlspecialchars($i['expiry_date'] ?? '', ENT_QUOTES) ?>"
                     data-status="<?= htmlspecialchars($i['status'], ENT_QUOTES) ?>"
-                    <?php // Resolved, for the same reason as the thumbnail below: the card
-                          // view falls back to the generated QR only when data-qr is empty,
-                          // and a raw column value would send it to a file that 404s. ?>
-                    data-qr="<?= htmlspecialchars(resolveStudentQrUrl($i['qr_code_path'] ?? '', $APP_ROOT), ENT_QUOTES) ?>"
+                    data-qr="<?= htmlspecialchars($storedQr, ENT_QUOTES) ?>"
                     data-photo="<?= htmlspecialchars($i['photo'] ?? '', ENT_QUOTES) ?>"
                     data-course="<?= htmlspecialchars($i['course'] ?? '', ENT_QUOTES) ?>"
                     data-search="<?= htmlspecialchars(strtolower($i['student_name'] . ' ' . $i['student_number'] . ' ' . $i['id_number']), ENT_QUOTES) ?>">
@@ -195,15 +198,12 @@ include '../includes/sidebar.php';
                     <td><?= $i['issue_date'] ? date('M d, Y', strtotime($i['issue_date'])) : '—' ?></td>
                     <td><?= $i['expiry_date'] ? date('M d, Y', strtotime($i['expiry_date'])) : '—' ?></td>
                     <td><span class="badge <?= $i['status'] ?>"><?= ucfirst($i['status']) ?></span></td>
-                    <?php // Resolved, not raw: a stored qr_code_path can name a file this
-                          // host does not have (uploads/ is gitignored, so a database
-                          // carried over from elsewhere points at files that were never
-                          // deployed). Branching on the column asked the browser for a file
-                          // that cannot exist - a 404 and a broken image. resolveStudentQrUrl()
-                          // returns '' for that, and the qr-auto branch draws the QR from the
-                          // student id with the bundled library instead. ?>
-                    <?php $qrUrl = empty($i['student_id']) ? resolveStudentQrUrl($i['qr_code_path'] ?? '', $APP_ROOT) : ''; ?>
-                    <td><?php if ($qrUrl !== ''): ?><img class="qr-thumb" src="<?= htmlspecialchars($qrUrl) ?>" alt="QR" onclick="showQrModal(this)" data-name="<?= htmlspecialchars($i['student_name'], ENT_QUOTES) ?>" data-id="<?= htmlspecialchars($i['student_number'], ENT_QUOTES) ?>"><?php elseif (!empty($i['student_id'])): ?><img class="qr-thumb qr-auto" data-qr-student-id="<?= (int)$i['student_id'] ?>" data-qr-name="<?= htmlspecialchars($i['student_name'], ENT_QUOTES) ?>" data-qr-number="<?= htmlspecialchars($i['student_number'], ENT_QUOTES) ?>" alt="QR" style="cursor:pointer;" onclick="showQrModal(this)"><?php else: ?>—<?php endif; ?></td>
+                    <td>
+                        <button type="button" class="qr-thumb-trigger" aria-label="Preview QR code" hidden>
+                            <img class="qr-thumb" alt="">
+                        </button>
+                        <span class="qr-thumb-unavailable">QR unavailable</span>
+                    </td>
                     <td><div class="action-group">
                         <button class="action-btn view" onclick="viewCard(this)" title="View ID Card"><i class="fas fa-id-card"></i></button>
                         <button class="action-btn edit" onclick="editStatus(this)" title="Update Status"><i class="fas fa-pen"></i></button>
@@ -275,7 +275,7 @@ include '../includes/sidebar.php';
                         <div class="school">BESTLINK COLLEGE OF THE PHILIPPINES<small>Official Student Identification</small></div>
                     </div>
                     <div class="idcard-photo-wrap">
-                        <img class="idcard-photo" id="cardPhoto" src="" alt="photo" style="display:none;" onerror="showInitialsFallback()">
+                        <img class="idcard-photo" id="cardPhoto" alt="Student photo" style="display:none;">
                         <div class="idcard-initials" id="cardInitials" style="display:none;">—</div>
                     </div>
                     <div class="idcard-center">
@@ -291,7 +291,7 @@ include '../includes/sidebar.php';
                             </div>
                         </div>
                         <div class="idcard-qrbox">
-                            <img id="cardQr" src="" alt="QR">
+                            <img id="cardQr" alt="QR">
                             <div class="cap" id="cardQrCap">Scan to verify</div>
                         </div>
                     </div>
@@ -363,6 +363,7 @@ function closeModal(id) { document.getElementById(id).classList.remove('active')
 function openModal(id) { document.getElementById(id).classList.add('active'); document.body.style.overflow = 'hidden'; }
 // Back-of-card data keyed by student_id: {address, emergency:[{name,rel,phone}]}
 const CARD_EXTRAS = <?= json_encode($cardExtras ?: new stdClass(), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+document.getElementById('cardPhoto').addEventListener('error', showInitialsFallback);
 ['issueModal','viewModal','editModal'].forEach(function(id) {
     document.getElementById(id).addEventListener('click', function(e) { if (e.target === this) closeModal(id); });
 });
@@ -446,17 +447,19 @@ function generateQrDataUrl(studentId) {
     }
 }
 
-// Auto-populate QR thumbnails for rows where server QR is missing
-document.querySelectorAll('img.qr-auto[data-qr-student-id]').forEach(function(img) {
-    var sid = img.getAttribute('data-qr-student-id');
-    var url = generateQrDataUrl(sid);
-    if (url) {
-        img.src = url;
-        img.setAttribute('data-name', img.getAttribute('data-qr-name') || '');
-        img.setAttribute('data-id', img.getAttribute('data-qr-number') || '');
-    } else {
-        img.style.display = 'none';
-    }
+// Prefer a current verification link and use the stored QR when the CDN is unavailable.
+document.querySelectorAll('tr[data-student-id]').forEach(function(row) {
+    const button = row.querySelector('.qr-thumb-trigger');
+    const fallback = row.querySelector('.qr-thumb-unavailable');
+    const thumb = button.querySelector('img');
+    const url = generateQrDataUrl(row.dataset.studentId) || normalizePhotoPath(row.dataset.qr);
+    if (!url) return;
+    thumb.addEventListener('load', function() {
+        button.hidden = false;
+        fallback.hidden = true;
+    }, {once:true});
+    thumb.src = url;
+    button.addEventListener('click', () => showQrModal(thumb, row.dataset.name, row.dataset.number));
 });
 
 function showInitialsFallback() {
@@ -524,16 +527,16 @@ function viewCard(btn) {
     cap.classList.remove('ok');
     qrImg.style.display = 'block';
     currentCardData.qrData = generateQrDataUrl(d.studentId);
-    if (d.qr && !currentCardData.qrData) {
-        qrImg.onerror = function () { this.onerror = null; if (currentCardData.qrData) { this.src = currentCardData.qrData; cap.classList.add('ok'); } };
-        qrImg.onload = function () { cap.classList.add('ok'); };
-        qrImg.src = normalizePhotoPath(d.qr);
-    } else {
-        qrImg.onerror = null;
-        qrImg.src = currentCardData.qrData;
-        if (!currentCardData.qrData) { qrImg.style.display = 'none'; cap.textContent = 'QR unavailable'; }
-        else cap.classList.add('ok');
+    function hideUnavailableQr() {
+        qrImg.removeAttribute('src');
+        qrImg.style.display = 'none';
+        cap.textContent = 'QR unavailable';
     }
+    qrImg.onerror = hideUnavailableQr;
+    qrImg.onload = () => cap.classList.add('ok');
+    const qrUrl = currentCardData.qrData || normalizePhotoPath(d.qr);
+    if (qrUrl) qrImg.src = qrUrl;
+    else hideUnavailableQr();
 
     fillCardBack(d.studentId);
     document.getElementById('cardFlip').classList.remove('flipped');   // always start on the front
@@ -679,29 +682,31 @@ async function deleteId(btn) {
 }
 
 // ── QR Modal ──────────────────────────────────────────────────────
-function showQrModal(img) {
+function showQrModal(img, name, number) {
     const overlay = document.getElementById('qrModalOverlay');
     overlay.querySelector('img').src = img.src;
-    overlay.querySelector('.qr-modal-name').textContent = img.dataset.name || '';
-    overlay.querySelector('.qr-modal-sub').textContent = img.dataset.id ? 'Student #: ' + img.dataset.id : '';
+    overlay.querySelector('.qr-modal-name').textContent = name || '';
+    overlay.querySelector('.qr-modal-sub').textContent = number ? 'Student #: ' + number : '';
     overlay.classList.add('active');
 }
 function closeQrModal() {
     document.getElementById('qrModalOverlay').classList.remove('active');
 }
-document.getElementById('qrModalOverlay').addEventListener('click', function(e) {
-    if (e.target === this) closeQrModal();
-});
 </script>
 
 <!-- QR Preview Modal -->
 <div id="qrModalOverlay">
     <div class="qr-modal-box">
-        <img src="" alt="QR Code">
+        <img alt="QR Code">
         <div class="qr-modal-name"></div>
         <div class="qr-modal-sub"></div>
         <button class="qr-modal-close" onclick="closeQrModal()"><i class="fas fa-times"></i> Close</button>
     </div>
 </div>
 
+<script>
+document.getElementById('qrModalOverlay').addEventListener('click', function(e) {
+    if (e.target === this) closeQrModal();
+});
+</script>
 <?php include '../includes/footer.php'; ?>

@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS guardian_portal_accounts (
 CREATE TABLE IF NOT EXISTS guardian_portal_links (
     guardian_id INT NOT NULL PRIMARY KEY,
     account_id INT NOT NULL,
+    authorization_basis ENUM('minor','student') NULL DEFAULT NULL,
     granted_by INT NULL,
     granted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (guardian_id) REFERENCES guardians(id) ON DELETE CASCADE,

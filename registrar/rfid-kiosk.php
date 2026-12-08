@@ -1,45 +1,47 @@
 <?php
 // ============================================================
 //  REGISTRAR/RFID-KIOSK.PHP
-//  Kiosk scan page — public, tap to scan
-//  Station change via authorized card tap (no input field)
+//  Campus gate scanner for signed-in Registrar workstations.
 // ============================================================
 
-require_once __DIR__ . '/../shared/config.php';
-require_once __DIR__ . '/../shared/database.php';
+require_once __DIR__ . '/../shared/security_headers.php';
 require_once __DIR__ . '/../shared/csrf_guard.php';
+require_once __DIR__ . '/../shared/database.php';
+requireRole('staff');
 
 $db = Database::getInstance();
-
-// Security
-$allowedIps = ['127.0.0.1', '::1', '192.168.', '10.'];
-$remoteIp = $_SERVER['REMOTE_ADDR'] ?? '';
-$ipOk = false;
-foreach ($allowedIps as $prefix) {
-    if (strpos($remoteIp, $prefix) === 0) { $ipOk = true; break; }
+$manageStation = in_array(getCurrentUserRole(), ['super_admin', 'registrar_admin'], true);
+$readers = array_column($db->fetchAll("SELECT id,name,location,reader_type FROM card_readers WHERE status='active' ORDER BY name"), null, 'id');
+$stationError = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!$manageStation) {
+        http_response_code(403);
+        exit('Registrar administrator access is required to change the station.');
+    }
+    requireCsrf();
+    $readerId = filter_input(INPUT_POST, 'reader_id', FILTER_VALIDATE_INT);
+    if (isset($readers[$readerId])) {
+        setcookie('bcp_campus_reader', (string) $readerId, [
+            'expires' => time() + 31536000,
+            'path' => app_url('registrar/rfid-kiosk.php'),
+            'secure' => (bool) ini_get('session.cookie_secure'),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        header('Location: rfid-kiosk.php', true, 303);
+        exit;
+    }
+    http_response_code(422);
+    $stationError = 'Select an active RFID reader.';
 }
-$validToken = defined('KIOSK_ACCESS_TOKEN') ? KIOSK_ACCESS_TOKEN : 'kiosk-tap-2024';
-$tokenOk = isset($_GET['token']) && $_GET['token'] === $validToken;
-if (!$ipOk && !$tokenOk) {
-    require_once __DIR__ . '/../shared/security_headers.php';
-    require_once __DIR__ . '/../shared/session_config.php';
-    if (empty($_SESSION['user_id'])) { header('Location: ../login.php'); exit; }
-}
-
-$readers = $db->fetchAll("SELECT * FROM card_readers WHERE status = 'active' ORDER BY name");
-
-$currentReaderId = 0;
 $localConfig = __DIR__ . '/../shared/config.local.php';
-if (file_exists($localConfig)) { include_once $localConfig;
-    if (defined('SCANNER_READER_ID') && SCANNER_READER_ID) $currentReaderId = SCANNER_READER_ID; }
-if (isset($_COOKIE['kiosk_reader_id'])) {
-    $cookieId = intval($_COOKIE['kiosk_reader_id']);
-    if ($cookieId > 0) $currentReaderId = $cookieId; }
-$currentReader = null;
-if ($currentReaderId > 0) {
-    $currentReader = $db->fetchOne("SELECT * FROM card_readers WHERE id = ? AND status = 'active'", [$currentReaderId]); }
+if (is_file($localConfig)) include_once $localConfig;
+$defaultReader = defined('SCANNER_READER_ID') ? (int) SCANNER_READER_ID : 0;
+$savedReader = filter_input(INPUT_COOKIE, 'bcp_campus_reader', FILTER_VALIDATE_INT);
+$currentReader = $readers[$savedReader] ?? $readers[$defaultReader] ?? null;
+$currentReaderId = $currentReader ? (int) $currentReader['id'] : 0;
+header('Cache-Control: private, no-store');
 
-$page_title = 'RFID Kiosk';
 ?><!DOCTYPE html>
 <html lang="en">
 <head>
@@ -77,29 +79,12 @@ body {
 .station-trigger.none { background:#fef3c7; color:#b45309; }
 
 /* Modal - no auto-focus trap */
-.modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.5); backdrop-filter:blur(4px); z-index:9999; align-items:center; justify-content:center; padding:20px; pointer-events:none; }
-.modal-overlay.active { display:flex; }
-.modal-box { background:white; border-radius:20px; padding:28px 24px; max-width:400px; width:100%; box-shadow:0 24px 64px rgba(0,0,0,0.15); text-align:center; pointer-events:all; }
-.modal-box select, .modal-box button, .modal-box .tap-target { cursor:pointer; }
-.wide-select { width:100%; padding:11px 14px; border:1.5px solid #e2e8f0; border-radius:10px; font-size:14px; font-family:inherit; color:#1e293b; outline:none; background:white; margin-bottom:14px; cursor:pointer; }
-
-.auth-step { margin:14px 0; padding:14px; border-radius:12px; background:#f8fafc; border:1px dashed #e2e8f0; }
-.auth-step p { font-size:12px; color:#64748b; margin-bottom:8px; }
-.auth-step .tap-target {
-    display:inline-flex; align-items:center; gap:8px;
-    padding:10px 24px; border-radius:12px;
-    background:#eef4ff; color:#2563eb; border:2px solid #bfdbfe;
-    font-weight:600; font-size:14px; cursor:pointer;
-    transition:all .2s; min-width:180px;
-}
-.auth-step .tap-target:hover { background:#dbeafe; }
-.auth-step .tap-target.listening { background:#fef9c3; border-color:#facc15; color:#92400e; animation:pulseBg 1s infinite; }
-@keyframes pulseBg { 0%,100%{background:#fef9c3} 50%{background:#fef3c7} }
-.auth-step .tap-target.success { background:#dcfce7; border-color:#86efac; color:#16a34a; }
-.auth-step .tap-target i { font-size:18px; }
-.auth-hide-input { position:fixed; left:-9999px; opacity:0; }
-
-.auth-success { display:none; font-size:13px; color:#16a34a; font-weight:600; margin-top:8px; }
+.station-dialog { margin:auto; padding:22px; width:min(420px,calc(100vw - 32px)); border:1px solid #c7d7fe; border-radius:16px; background:#fff; color:#172554; }
+.station-dialog::backdrop { background:#10234488; }
+.station-dialog h2 { margin:0 0 12px; font-size:20px; }
+.station-dialog label { display:block; margin-bottom:6px; font-weight:600; }
+.wide-select { width:100%; padding:10px 12px; border:1px solid #c7d7fe; border-radius:8px; background:#fff; color:inherit; }
+.station-error { margin-top:12px; color:#9f1239; }
 .modal-actions { display:flex; gap:10px; justify-content:flex-end; margin-top:14px; }
 .modal-actions button { padding:8px 18px; border-radius:10px; font-size:13px; font-weight:600; cursor:pointer; border:none; font-family:inherit; }
 .btn-cancel { background:#f1f5f9; color:#475569; }
@@ -157,10 +142,15 @@ body {
                 <div class="sub">RFID Access System</div>
             </div>
         </div>
-        <button class="station-trigger <?= $currentReader ? '' : 'none' ?>" id="stationBtn" onclick="openStationModal()">
-            <i class="fas fa-<?= $currentReader ? 'wifi' : 'exclamation-triangle' ?>"></i>
-            <?= $currentReader ? htmlspecialchars($currentReader['name']) : 'Set station' ?>
-        </button>
+        <?php if ($manageStation): ?>
+            <button type="button" class="station-trigger <?= $currentReader ? '' : 'none' ?>" id="stationBtn" aria-haspopup="dialog">
+                <?= $currentReader ? htmlspecialchars($currentReader['name']) : 'Set station' ?>
+            </button>
+        <?php else: ?>
+            <span class="station-trigger <?= $currentReader ? '' : 'none' ?>">
+                <?= $currentReader ? htmlspecialchars($currentReader['name']) : 'Station not configured' ?>
+            </span>
+        <?php endif; ?>
     </div>
 
     <input type="text" id="cardUid" autocomplete="off" inputmode="numeric" />
@@ -195,37 +185,28 @@ body {
     </div>
 </div>
 
-<!-- Station Modal -->
-<div class="modal-overlay" id="stationModal">
-    <div class="modal-box">
-        <h3>Change Station</h3>
-        <p style="margin-bottom:18px;">Select the reader location for this kiosk</p>
-
-        <select class="wide-select" id="readerSelect" style="margin-bottom:16px;">
-            <option value="">— Select station —</option>
+<?php if ($manageStation): ?>
+<dialog class="station-dialog" id="stationModal" aria-labelledby="stationTitle">
+    <h2 id="stationTitle">Change station</h2>
+    <form method="post" action="rfid-kiosk.php">
+        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars(csrfToken()) ?>">
+        <label for="readerSelect">Active RFID reader</label>
+        <select class="wide-select" id="readerSelect" name="reader_id" required>
+            <option value="">Choose a station</option>
             <?php foreach ($readers as $r): ?>
-                <option value="<?= (int)$r['id'] ?>" data-type="<?= htmlspecialchars($r['reader_type']) ?>" <?= $currentReader && $currentReader['id'] == $r['id'] ? 'selected' : '' ?>>
-                    <?= htmlspecialchars($r['name']) ?> — <?= htmlspecialchars($r['location']) ?>
+                <option value="<?= (int) $r['id'] ?>" <?= $currentReaderId === (int) $r['id'] ? 'selected' : '' ?>>
+                    <?= htmlspecialchars($r['name'] . ' — ' . $r['location']) ?>
                 </option>
             <?php endforeach; ?>
         </select>
-
-        <div class="auth-step">
-            <p><i class="fas fa-shield-alt"></i> Tap your authorized card to verify</p>
-            <div class="tap-target" id="tapAuthorizeBtn" onclick="startListening()">
-                <i class="fas fa-credit-card"></i>
-                <span id="tapBtnText">Tap to authorize</span>
-            </div>
-            <input type="text" id="authCapture" class="auth-hide-input" autocomplete="off" inputmode="numeric" />
-            <div class="auth-success" id="authSuccess"><i class="fas fa-check-circle"></i> Authorized as <span id="authName"></span></div>
-        </div>
-
+        <?php if ($stationError): ?><p class="station-error" role="alert"><?= htmlspecialchars($stationError) ?></p><?php endif; ?>
         <div class="modal-actions">
-            <button class="btn-cancel" onclick="closeStationModal()">Cancel</button>
-            <button class="btn-confirm" id="confirmBtn" disabled onclick="confirmStation()"><i class="fas fa-save"></i> Save</button>
+            <button class="btn-cancel" id="stationCancel" type="button">Cancel</button>
+            <button class="btn-confirm" type="submit" <?= !$readers ? 'disabled' : '' ?>>Save station</button>
         </div>
-    </div>
-</div>
+    </form>
+</dialog>
+<?php endif; ?>
 
 <script>
 (function() {
@@ -238,16 +219,25 @@ body {
     var cols=['blue','green','purple','orange','pink'];
     function col(s){var h=0;for(var i=0;i<(s||'').length;i++){h=((h<<5)-h)+s.charCodeAt(i);h|=0;}return cols[Math.abs(h)%cols.length];}
     function init(s){var p=(s||'').trim().split(' ');return((p[0]||'')[0]||'')+((p[1]||'')[0]||'');}
-    inp.focus();
-    document.addEventListener('click',function(){if(!document.querySelector('.modal-overlay.active'))inp.focus();});
+    const station = document.getElementById('stationModal');
+    const reader = <?= json_encode($currentReader, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const openStation = document.getElementById('stationBtn');
+    openStation?.addEventListener('click', () => station.showModal());
+    document.getElementById('stationCancel')?.addEventListener('click', () => station.close());
+    if (station?.querySelector('[role="alert"]')) station.showModal();
+    if (!station?.open) inp.focus();
+    document.addEventListener('click', function(event) {
+        if (!station?.open && !event.target.closest('button,a,input,select')) inp.focus();
+    });
 
+    let resetResult;
     function show(ok,data){
+        clearTimeout(resetResult);
         ready.classList.add('hide');res.classList.add('show');
         var n=new Date();tt.textContent=n.toLocaleTimeString('en-US',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
         td.textContent=n.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'});
-        var evtIcon='', evtLabel='';
-        if(data&&data.event_type){evtLabel=data.event_type==='entry'?'Entry':'Exit';evtIcon=data.event_type==='entry'?'fa-right-to-bracket':'fa-right-from-bracket';}
-        if(data&&data.actual_reader){sv.textContent=data.actual_reader.name+' ('+data.actual_reader.location+')';sf.innerHTML=(evtIcon?'<i class="fas '+evtIcon+'" style="color:'+(data.event_type==='entry'?'#2563eb':'#b45309')+';"></i> '+evtLabel+' · ':'')+'<i class="fas fa-hard-hat"></i> '+data.actual_reader.name+' · '+data.actual_reader.location;}
+        var evtLabel=data&&data.event_type?(data.event_type==='entry'?'Entry':'Exit'):'';
+        if(data&&data.actual_reader){sv.textContent=data.actual_reader.name+' ('+data.actual_reader.location+')';sf.textContent=(evtLabel?evtLabel+' · ':'')+data.actual_reader.name+' · '+data.actual_reader.location;}
         else{sv.textContent='—';sf.innerHTML='';}
         la.textContent=ok&&data&&data.student?((data.student.first_name||'')+' '+(data.student.last_name||'')).trim()+' '+(evtLabel||'tapped'):(data&&data.message?data.message:'Denied');
         if(ok&&data&&data.student){
@@ -259,36 +249,34 @@ body {
             sb.className='status-badge denied';sb.innerHTML='<i class="fas fa-times-circle"></i> <span>Access Denied</span>';
             av.className='denied-icon';av.innerHTML='<i class="fas fa-user-slash"></i>';sn.textContent='—';sid.textContent='—';sc.textContent='—';sy.textContent='—';
         }
-        setTimeout(function(){res.classList.remove('show');ready.classList.remove('hide');inp.value='';inp.focus();la.textContent='Awaiting tap';},5000);
+        resetResult = setTimeout(function(){res.classList.remove('show');ready.classList.remove('hide');inp.value='';inp.focus();la.textContent='Awaiting tap';},5000);
     }
-    function getKioskReaderId(){var c=document.cookie.split('; ').find(r=>r.startsWith('kiosk_reader_id='));return c?parseInt(c.split('=')[1])||0:0;}
-
-    // Entry/exit toggle for "both" readers — alternates per card UID
-    var lastEvent = {}; // card_uid -> 'entry' or 'exit'
-
-    inp.addEventListener('input',function(){
-        this.value=this.value.replace(/[^0-9]/g,'').slice(0,10);
-        if(this.value.trim().length!==10)return;
-        la.textContent='Processing…';
-        var uid=this.value.trim();
-        var evt='entry';
-        var rid=getKioskReaderId();
-        // If reader type is "both", toggle entry/exit per card
-        var rSel=document.getElementById('readerSelect');
-        if(rSel&&rSel.options[rSel.selectedIndex]){
-            var rType=rSel.options[rSel.selectedIndex].dataset.type;
-            if(rType==='both'){
-                evt=lastEvent[uid]==='exit'?'entry':'exit';
-            }
+    // For a bidirectional reader, alternate successful taps within this session.
+    const lastEvent = new Map();
+    let scanning = false;
+    inp.addEventListener('input', function() {
+        this.value = this.value.replace(/[^0-9]/g, '').slice(0, 10);
+        if (scanning || this.value.length !== 10) return;
+        if (!reader) {
+            la.textContent = 'No station selected. Ask a Registrar administrator to configure this scanner.';
+            this.value = '';
+            return;
         }
-        lastEvent[uid]=evt;
-        var payload={card_uid:uid,event_type:evt};
-        if(rid)payload.reader_id=rid;
+        scanning = true;
+        la.textContent = 'Processing…';
+        const uid = this.value;
+        const evt = reader.reader_type === 'both' && lastEvent.get(uid) === 'entry' ? 'exit' : 'entry';
+        const payload = {card_uid: uid, reader_id: reader.id, event_type: evt};
         fetch('../api/rfid-scan.php',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
-        .then(function(r){return r.json();}).then(function(d){show(d.success,d);}).catch(function(){show(false,{message:'Network error'});});
+        .then(function(r) { return r.json(); })
+        .then(function(d) {
+            if (d.success && reader.reader_type === 'both') lastEvent.set(uid, evt);
+            show(d.success, d);
+        })
+        .catch(function() { show(false, {message:'Network error'}); })
+        .finally(function() { inp.value = ''; scanning = false; });
     });
-
-    // Station modal functionality removed - kiosk now directly scans cards to api/rfid-scan.php
+})();
 </script>
 </body>
 </html>

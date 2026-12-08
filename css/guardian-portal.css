@@ -64,25 +64,17 @@
 .gp-access-form {display:grid;justify-items:start;gap:10px;margin:10px 0 0}
 .gp-access-check {display:flex;gap:8px;align-items:center;min-height:44px;font-size:.875rem;line-height:1.4;cursor:pointer}
 .gp-access-check input {accent-color:#195cca;flex:none;width:17px;height:17px;margin:0}
-.gp-access-options {display:flex;gap:5px 7px;flex-wrap:wrap;width:100%}
-.gp-access-options label {padding:5px 9px;border:1px solid #d6e2f3;background:#f4f7fc;border-radius:8px}
 .gp-access-section summary {cursor:pointer;font-weight:700;color:#1d487e;min-height:44px;align-content:center}
 .gp-access-section:is(details) {padding-block:4px}
 .gp-access-section[open] {padding-bottom:13px}
 .gp-access-danger summary,.gp-access-danger button {color:#972b36}
 .gp-access-danger button {border-color:#ebc3c9;background:#fff8f8}
 .gp-access-danger button:hover {background:#fce9e9}
-.gp-access-code {border-color:#b9cff1;background:#f1f6ff}
-.gp-access-code-row {display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}
-.gp-access-code-row input {flex:1 1 250px;min-width:0;padding:10px;border:1px solid #b6cbed;border-radius:8px;background:#fff;color:#10274b;font:600 .82rem ui-monospace,Consolas,monospace}
-.gp-access-code a {display:inline-flex;align-items:center;min-height:44px}
-.gp-access-copy-status:empty {display:none}
 .gp-access .gp-primary:hover {background:#164caa}
 .gp-access-footer {justify-content:flex-end;border-top:1px solid #d6e2f3}
 .gp-access-footer button {min-width:92px}
 @media (max-width:480px) {
   .gp-access-header,.gp-access-body,.gp-access-footer {padding-inline:12px}
-  .gp-access-options label {width:100%}
 }
 .gp-call-emblem {display:none}
 .gp-dialog.gp-incoming {width:min(390px,calc(100% - 24px));padding:0;border:1px solid #bad3f4;border-radius:20px;box-shadow:0 18px 48px #102a5680}
@@ -110,8 +102,6 @@
 .gp-call-confirm select:disabled{background:#f2f6fc;color:#476183}
 .gp-call-confirm #gpConfirmStatus{min-height:1.4em;font-size:.85rem;color:#435f82}
 .gp-call-confirm footer{justify-content:flex-end;border-top:1px solid #d4e1f3;padding-top:11px}
-.gp-call-confirm #gpConfirmManage{margin-inline-end:auto;font-size:.85rem}
-.gp-call-confirm #gpConfirmManage[hidden]{display:none}
 #contactLogModal .gl-shortcuts{flex-wrap:wrap}
 #contactLogModal .gl-call-action{margin:12px 0 0}
 .gp-video{position:relative;margin:12px 0;background:#0b1931;border-radius:9px;overflow:hidden;aspect-ratio:16/10}

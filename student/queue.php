@@ -74,7 +74,6 @@ function render(d) {
                     '<div class="ticket-note">You have not joined the queue at the Registrar\'s Office today.<br>' +
                     'If you need assistance, tap your RFID card at the kiosk to get a number.</div>' +
                     '<div class="ticket-actions">' +
-                        '<a href="queue-public.php?action=join" class="btn btn-primary" style="display:none;">Join the queue</a>' +
                         '<button class="btn btn-primary" onclick="refreshQueue()"><i class="fa-solid fa-rotate"></i> Refresh</button>' +
                     '</div>' +
                 '</div>' +
