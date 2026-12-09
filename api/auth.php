@@ -2,7 +2,7 @@
 // ============================================================
 //  API/AUTH.PHP
 //  Authentication API endpoints — mirror of shared/auth_actions.php
-//  for JSON clients. Same Phase 5 hardening (OTP + lockout),
+//  for JSON clients. Same Phase 5 hardening (account lockout),
 //  plus the session-level CSRF + per-email/IP throttle layers.
 // ============================================================
 
@@ -77,62 +77,15 @@ if ($method === 'POST' && $action === 'login') {
             failJson("Account temporarily locked. Try again in {$mins} minute(s).");
         }
 
-        // Same two-step rule as shared/auth_actions.php: a correct password
-        // is HALF the proof. This endpoint granted the session right here
-        // while its sibling withheld it, which meant a JSON client - any
-        // kiosk, script or future mobile app - got strictly weaker login
-        // than the browser form. Two endpoints for one policy, and they
-        // had drifted apart.
         resetLoginLockout($db, (int) $user['id']);
         loginThrottleRecord($credential, $clientIp, true);
         loginThrottleClear($credential, $clientIp);
 
-        // The local development bypass, mirrored from
-        // shared/auth_actions.php so the two endpoints cannot drift
-        // again - which is the exact bug the comment above records.
-        //
-        // After the password and after the throttle bookkeeping, so a
-        // bypassed login is counted and rate-limited like any other.
-        // Loopback-only: from a network this is unreachable and the
-        // second factor stands. See shared/auth_security.php.
-        if (localOtpBypass()) {
-            $redirect = signInSession($user);
-            logActivity((int) $user['id'], 'login_local_bypass', json_encode([
-                'ip'      => $clientIp,
-                'app_env' => defined('APP_ENV') ? APP_ENV : '?',
-            ]));
-            echo json_encode([
-                'success' => true,
-                'message' => 'Signed in (local development: verification code skipped).',
-                'data' => [
-                    'step'         => 'complete',
-                    'redirect'     => $redirect,
-                    'local_bypass' => true,
-                ],
-            ]);
-            exit;
-        }
-
-        $_SESSION['otp_user_id'] = (int) $user['id'];
-        $_SESSION['otp_purpose'] = 'login';
-
-        if (!isValidEmail((string) ($user['email'] ?? ''))) {
-            unset($_SESSION['otp_user_id'], $_SESSION['otp_purpose']);
-            failJson('This account has no email address on file, so we cannot send a verification code. Please contact the registrar.');
-        }
-
-        $otp = issueOtp($db, (int) $user['id'], 'login');
-
+        $redirect = signInSession($user);
         echo json_encode([
             'success' => true,
-            'message' => 'A verification code has been sent to your email.',
-            'data' => [
-                'step'         => 'otp',
-                'user_id'      => (int) $user['id'],
-                'purpose'      => 'login',
-                'masked_email' => $otp['masked_email'],
-                'delivered'    => $otp['delivered'],
-            ],
+            'message' => 'Signed in.',
+            'data' => ['step' => 'complete', 'redirect' => $redirect],
         ]);
     } catch (Exception $e) {
         failJson('Login failed. Please try again.');
@@ -140,158 +93,11 @@ if ($method === 'POST' && $action === 'login') {
     exit;
 }
 
-// ─── RESEND OTP ─────────────────────────────────────────────────
-if ($method === 'POST' && $action === 'resend_otp') {
-    $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $userId = (int) ($input['user_id'] ?? 0);
-    $purpose = ($input['purpose'] ?? 'login') === 'reset' ? 'reset' : 'login';
-    if ($userId <= 0) failJson('Invalid request.');
-
-    // Was unauthenticated and accepted an arbitrary user_id + purpose, so
-    // anyone could mint or mail-bomb codes for any account.
-    $sessionUserId = (int) ($_SESSION['user_id'] ?? 0);
-    $pendingUserId = (int) ($_SESSION['otp_user_id'] ?? 0);
-    if (($sessionUserId !== $userId) && ($pendingUserId !== $userId)) {
-        failJson('Invalid request.');
-    }
-
-    try {
-        $db = Database::getInstance();
-        $throttle = loginThrottleStatus((string) $userId, requestClientIp());
-        if ($throttle['blocked']) {
-            failJson('Too many requests. Please wait before requesting another code.');
-        }
-        $user = $db->fetchOne("SELECT id, email FROM users WHERE id = ? AND is_active = 1", [$userId]);
-        if (!$user) failJson('Unable to resend the code. Please try again.');
-        if (!isValidEmail((string) ($user['email'] ?? ''))) {
-            failJson('This account has no deliverable email address. Contact the registrar.');
-        }
-        $otp = issueOtp($db, $userId, $purpose);
-        // Never return the code. It used to be echoed here whenever delivery
-        // failed, which combined with the OTP_SHOW_ONSCREEN default handed
-        // the reset code straight to the caller.
-        echo json_encode([
-            'success' => true,
-            'message' => 'A new code has been sent.',
-            'data' => ['masked_email' => $otp['masked_email'], 'delivered' => $otp['delivered']],
-        ]);
-    } catch (Exception $e) { failJson('Unable to resend the code. Please try again.'); }
-    exit;
-}
-
-// ─── VERIFY OTP ─────────────────────────────────────────────────
-if ($method === 'POST' && $action === 'verify_otp') {
-    $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $userId = (int) ($input['user_id'] ?? 0);
-    $purpose = ($input['purpose'] ?? 'login') === 'reset' ? 'reset' : 'login';
-    $code = trim($input['otp'] ?? '');
-    if ($userId <= 0 || $code === '') failJson('Invalid request.');
-
-    // Only the account this session opened the flow for may be verified.
-    $sessionUserId = (int) ($_SESSION['user_id'] ?? 0);
-    $pendingUserId = (int) ($_SESSION['otp_user_id'] ?? 0);
-    if (($sessionUserId !== $userId) && ($pendingUserId !== $userId)) {
-        failJson('Invalid request.');
-    }
-
-    try {
-        $db = Database::getInstance();
-        $user = $db->fetchOne("SELECT * FROM users WHERE id = ?", [$userId]);
-        if (!$user) failJson('Account not found. Please sign in again.');
-        // Neutral wording: a distinct 'disabled' reply confirms the account// exists, which is an enumeration oracle. Same message as an invalid grant.
-        if (!$user['is_active']) failJson('This reset link is invalid or has expired. Please start over.');
-        if (!verifyOtpCode($db, $userId, $purpose, $code)) {
-            failJson('Invalid or expired code. Please try again.', false, ['otp_invalid' => true]);
-        }
-
-        // Bind the session to this account now that the code is proven.
-        $_SESSION['otp_user_id'] = $userId;
-        $_SESSION['otp_purpose'] = $purpose;
-
-        if ($purpose === 'reset') {
-            // Mint the single-use reset grant — the ONLY thing that lets
-            // reset_password proceed.
-            $resetToken = issueResetGrant($db, $userId);
-            logActivity($userId, 'password_reset_grant_issued');
-            echo json_encode([
-                'success' => true,
-                'message' => 'Code verified. Set your new password.',
-                'data' => ['step' => 'reset_password', 'user_id' => $userId, 'reset_token' => $resetToken],
-            ]);
-        } else {
-            $redirect = signInSession($user);
-            echo json_encode([
-                'success' => true,
-                'message' => 'Login successful.',
-                'data' => [
-                    'user' => ['id' => (int) $user['id'], 'email' => $user['email'], 'full_name' => $user['full_name'], 'role' => $user['role']],
-                    'redirect' => $redirect,
-                ],
-            ]);
-        }
-    } catch (Exception $e) { failJson('An error occurred. Please try again.'); }
-    exit;
-}
-
-// ─── FORGOT PASSWORD ────────────────────────────────────────────
 if ($method === 'POST' && $action === 'forgot') {
-    $input = json_decode(file_get_contents('php://input'), true) ?: [];
-    $email = strtolower(trim($input['email'] ?? ''));
-    if ($email === '') failJson('Please enter your email address.');
-    try {
-        $db = Database::getInstance();
-
-        // Rate limit first: stops this endpoint being used to mail-bomb.
-        $throttle = loginThrottleStatus($email, requestClientIp());
-        if ($throttle['blocked']) {
-            failJson('Too many requests. Please wait before trying again.');
-        }
-        loginThrottleRecord($email, requestClientIp(), false);
-
-        // users.email is no longer UNIQUE (a shared address is legitimate), so
-        // this could match several accounts. Pick deterministically by oldest id
-        // so the outcome cannot vary between requests.
-        $user = $db->fetchOne("SELECT id, email, is_active FROM users WHERE email = ? ORDER BY id ASC LIMIT 1", [$email]);
-        // One neutral message for every outcome — unknown, disabled, or
-        // account with no deliverable address. Differing replies would let
-        // an attacker enumerate which addresses are registered.
-        if (!$user) {
-            failJson('If that email is registered, a reset code has been sent.');
-        }
-        if (!$user['is_active'] || !isValidEmail((string) ($user['email'] ?? ''))) {
-            failJson('If that email is registered, a reset code has been sent.');
-        }
-
-        // Bind this session to the account being recovered.
-        $_SESSION['otp_user_id'] = (int) $user['id'];
-        $_SESSION['otp_purpose'] = 'reset';
-
-        $otp = issueOtp($db, (int) $user['id'], 'reset', $user['email']);
-        echo json_encode([
-            'success' => true,
-            'message' => 'A reset code has been sent to your email.',
-            'data' => [
-                'step'         => 'otp',
-                'user_id'      => (int) $user['id'],
-                'purpose'      => 'reset',
-                'masked_email' => $otp['masked_email'],
-                'delivered'    => $otp['delivered'],
-            ],
-        ]);
-    } catch (Exception $e) { failJson('An error occurred. Please try again.'); }
-    exit;
+    failJson('Self-service password reset is temporarily unavailable. Please contact the Registrar.');
 }
 
-// ─── RESET PASSWORD ─────────────────────────────────────────────
-// THE CRITICAL FIX.
-//
-// This accepted a bare user_id + new_password with no proof of anything,
-// so anyone could take over any account:
-//
-//     POST ?action=reset_password {"user_id":1,"new_password":"x"}
-//
-// It now requires a reset grant, minted only after the reset OTP was
-// verified, stored hashed, expiring in 15 minutes and single-use.
+// Redeem an existing password reset grant.
 if ($method === 'POST' && $action === 'reset_password') {
     $input = json_decode(file_get_contents('php://input'), true) ?: [];
     $grantToken = trim((string) ($input['reset_token'] ?? ''));
@@ -325,7 +131,6 @@ if ($method === 'POST' && $action === 'reset_password') {
         // issued before now is invalidated by shared/session_config.php.
         finalizePasswordChange($db, (int) $user['id'], password_hash($newPassword, PASSWORD_DEFAULT));
 
-        unset($_SESSION['otp_user_id'], $_SESSION['otp_purpose']);
 
         logActivity((int) $user['id'], 'password_reset', json_encode(['via' => 'reset_grant']));
         echo json_encode(['success' => true, 'message' => 'Your password has been reset. You can now sign in.', 'data' => ['step' => 'done']]);

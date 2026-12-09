@@ -129,19 +129,6 @@ final class AuthHardeningTest extends TestCase
         }
     }
 
-    public function testOtpVerifyAttemptCapIsEnforced(): void
-    {
-        $src = $this->src('shared/auth_security.php');
-
-        self::assertStringContainsString('OTP_MAX_VERIFY_ATTEMPTS', $src);
-        // The counter must actually increment, or the cap is a no-op.
-        self::assertStringContainsString(
-            'verify_attempts = verify_attempts + 1',
-            $src,
-            'OTP attempts are never incremented, so the cap cannot fire'
-        );
-    }
-
     //  C7  no user enumeration
 
     public function testLoginDoesNotRevealThatAnAccountIsDisabled(): void

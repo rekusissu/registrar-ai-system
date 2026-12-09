@@ -152,7 +152,6 @@ $guardianAppLogin = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'BCPGuardian
         <?php endif; ?>
 
         <div class="auth-notice auth-error" id="authError"<?= $guardianError === '' ? ' style="display:none;"' : '' ?> role="alert" aria-live="assertive"><?= htmlspecialchars($guardianError, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></div>
-        <div class="auth-notice auth-success" id="authSuccess" style="display:none;" role="status" aria-live="polite"></div>
 
         <!-- STEP 1: ID / username + password -->
         <form id="step1Form" class="auth-form" method="post" action="<?= $guardianSetup ? 'login.php?portal=guardian' . ($guardianRecovery ? '&amp;recover=1' : '&amp;activate=1') . ($guardianAccountSetup ? '&amp;setup=1' : '') : 'login.php' ?>" <?= $guardianSetup ? 'data-guardian-setup' : 'novalidate' ?>>
@@ -215,88 +214,6 @@ $guardianAppLogin = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'BCPGuardian
             </button>
         </form>
 
-        <!-- STEP 2: OTP -->
-        <form id="otpForm" class="auth-form" style="display:none;" novalidate>
-            <p class="otp-note">
-                We sent a one-time code to <strong id="otpMasked"></strong>
-                <span class="hint" id="otpResentMsg"></span>
-            </p>
-
-            <div class="field otp-box">
-                <label for="otp">One-time code</label>
-                <div class="field-box">
-                    <input type="text" id="otp" inputmode="numeric" maxlength="6"
-                           autocomplete="one-time-code" placeholder="6 digits" required />
-                </div>
-            </div>
-
-            <button type="submit" class="btn-signin" id="btnVerify">
-                <i class="fa-solid fa-check" aria-hidden="true"></i>
-                Verify and continue
-            </button>
-
-            <div class="form-row">
-                <button type="button" class="link-btn" id="resendOtp">Resend code</button>
-                <button type="button" class="link-btn" id="backToLogin">Back</button>
-            </div>
-        </form>
-
-        <!-- FORGOT: email -->
-        <form id="forgotForm" class="auth-form" style="display:none;" novalidate>
-            <p class="otp-note">
-                Enter the email registered to your account and we will send a reset code.
-            </p>
-
-            <div class="field">
-                <label for="forgotEmail">Email</label>
-                <div class="field-box">
-                    <i class="fa-solid fa-envelope" aria-hidden="true"></i>
-                    <input type="email" id="forgotEmail" autocomplete="email"
-                           placeholder="you@bestlink.edu.ph" spellcheck="false" required />
-                </div>
-            </div>
-
-            <button type="submit" class="btn-signin" id="btnForgot">
-                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
-                Send reset code
-            </button>
-
-            <div class="form-row" style="justify-content:center;">
-                <button type="button" class="link-btn" id="backToLogin2">Back to sign in</button>
-            </div>
-        </form>
-
-        <!-- RESET: new password -->
-        <form id="resetForm" class="auth-form" style="display:none;" novalidate>
-            <p class="otp-note">Set a new password for your account.</p>
-
-            <div class="field">
-                <label for="newPassword">New password</label>
-                <div class="field-box">
-                    <i class="fa-solid fa-lock" aria-hidden="true"></i>
-                    <!-- type="password" here on purpose. The masking trick is
-                         only needed where a custom toggle shares the field;
-                         this step has none, so the browser's own behaviour
-                         and its password manager support are better. -->
-                    <input type="password" id="newPassword" autocomplete="new-password"
-                           placeholder="At least 8 characters" required />
-                </div>
-            </div>
-
-            <div class="field">
-                <label for="confirmPassword">Confirm password</label>
-                <div class="field-box">
-                    <i class="fa-solid fa-lock" aria-hidden="true"></i>
-                    <input type="password" id="confirmPassword" autocomplete="new-password"
-                           placeholder="Repeat new password" required />
-                </div>
-            </div>
-
-            <button type="submit" class="btn-signin" id="btnReset">
-                <i class="fa-solid fa-check" aria-hidden="true"></i>
-                Save new password
-            </button>
-        </form>
       <div class="form-help"><a href="mailto:registrar@bestlink.edu.ph"><i class="fa-solid fa-headset" aria-hidden="true"></i><span>Contact the Registrar</span></a></div>
     </section>
       <?php if (!$guardianAppLogin && !$guardianSetup && is_file(__DIR__ . '/assets/downloads/BCP-Guardian-1.3.apk')): ?>
@@ -389,8 +306,6 @@ $guardianAppLogin = str_contains($_SERVER['HTTP_USER_AGENT'] ?? '', 'BCPGuardian
 </div>
 
 <script>
-let session = { user_id: null, purpose: 'login', otp: null, status: 'idle' };
-
 const $ = (id) => document.getElementById(id);
 
 // The card is the busy indicator AND the status readout. Both are driven
@@ -492,57 +407,15 @@ document.addEventListener('keydown', function(e) {
     }
 });
 
-function showForm(which) {
-    $('step1Form').style.display  = which === 'step1'  ? ''    : 'none';
-    $('otpForm').style.display    = which === 'otp'    ? ''    : 'none';
-    $('forgotForm').style.display = which === 'forgot' ? ''    : 'none';
-    $('resetForm').style.display  = which === 'reset'  ? ''    : 'none';
-
-    // Clear the previous screen's error on the way out.
-    //
-    // Without this a failure carries onto the next screen: fail a sign-in,
-    // then click "Forgot password", and "Invalid ID / username or
-    // password." is still sitting above a form asking for an email. The
-    // message is true but it is answering a question nobody asked any more,
-    // which reads as though the reset form is broken.
-    //
-    // The success banner is left alone. The reset flow calls showForm() and
-    // then showSuccess() in that order, so clearing it here would only be
-    // work for the next line to undo.
-    $('authError').style.display = 'none';
-    setState(null);
-
-    // One vocabulary across the flow, and the label says what the screen is
-    // for rather than which step it is. A user who arrives at the code
-    // screen by resend does not think in terms of "step 2".
-    const titles = {
-        step1:  'Welcome back',
-        otp:    'Enter your code',
-        forgot: 'Reset your password',
-        reset:  'Choose a new password'
-    };
-    $('formTitle').textContent = titles[which] || titles.step1;
-    $('formIntro').hidden = which !== 'step1';
-}
-
 function showError(msg) {
     const e = $('authError');
     e.innerHTML = msg;
     e.style.display = 'flex';
-    $('authSuccess').style.display = 'none';
 
     // The pip goes red, and that is the whole of the failure feedback now:
     // the banner says what went wrong, the pip says the request was
     // refused.
     setState('rejected');
-}
-
-function showSuccess(msg) {
-    const s = $('authSuccess');
-    s.textContent = msg;
-    s.style.display = 'flex';
-    $('authError').style.display = 'none';
-    setState('ok');
 }
 
 async function post(action, body) {
@@ -564,7 +437,6 @@ $('step1Form').addEventListener('submit', async function (e) {
     const buttonLabel = btn.innerHTML;
 
     $('authError').style.display = 'none';
-    $('authSuccess').style.display = 'none';
 
     if (!credential || !password) {
         showError(document.body.classList.contains('guardian-app-login')
@@ -581,37 +453,13 @@ $('step1Form').addEventListener('submit', async function (e) {
         if (data.success && data.data?.step === 'guardian_setup') {
             window.location.assign(data.data.redirect);
         } else if (data.success && data.data && data.data.step === 'complete') {
-            session.status = 'signed_in';
             // The pip goes green before the navigation, not after. The
             // redirect tears this document down, so anything set after
             // this line would never paint — the success colour would only
             // ever appear if the navigation were blocked.
             setState('ok');
             window.location.href = data.data.redirect || 'dashboard.php';
-        } else if (data.success && data.data && data.data.step === 'otp') {
-            // Hand the code step the account it is verifying. The server
-            // has already bound this session to that account, so a
-            // swapped user_id here would be rejected, not honoured.
-            session.user_id = data.data.user_id;
-            session.purpose = 'login';
-            session.status = 'awaiting_otp';
-            $('otp').value = '';
-            $('otpMasked').textContent = data.data.masked_email || 'your email';
-            // 'delivered' carries no secret, so it is safe to surface: it
-            // is the difference between "check your inbox" and "we could
-            // not reach the mail server", which is the difference between
-            // a five-minute wait and a support ticket.
-            $('otpResentMsg').className = data.data.delivered === false ? 'warn' : 'hint';
-            $('otpResentMsg').textContent = data.data.delivered === false
-                ? 'We could not reach the mail server. Use Resend, or contact the registrar.'
-                : 'Check your inbox for a 6-digit code.';
-            showForm('otp');
-            $('otp').focus();
         } else if (data.success) {
-            // Defensive only. A login that returns success WITHOUT the
-            // otp step would be a server-side regression, and following
-            // it would drop the user into a session the second factor was
-            // supposed to guard. Refusing here is the safer failure.
             showError('Sign-in is incomplete. Please try again.');
         } else {
             showError(data.message || 'Invalid sign-in details.');
@@ -625,170 +473,13 @@ $('step1Form').addEventListener('submit', async function (e) {
     }
 });
 
-// ── Step 2: verify OTP ──
-$('otpForm').addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const otp = $('otp').value.trim();
-    const btn = $('btnVerify');
-
-    if (!otp) { showError('Enter the one-time code.'); return; }
-
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Verifying…';
-    setBusy(true);
-    try {
-        const data = await post('verify_otp', { user_id: session.user_id, otp, purpose: session.purpose });
-        if (data.success && data.data && data.data.step === 'reset_password') {
-            session.user_id = data.data.user_id;
-            // Carry the single-use reset grant to the final step. The
-            // server will not accept reset_password without it — that is
-            // what makes the flow safe rather than trusting the client.
-            session.reset_token = data.data.reset_token;
-            session.status = 'reset_pending';
-            showForm('reset');
-            showSuccess('Code verified. Set your new password.');
-            $('newPassword').focus();
-        } else if (data.success) {
-            window.location.href = data.data?.redirect || 'dashboard.php';
-        } else {
-            showError(data.message || 'Invalid code. Please try again.');
-        }
-    } catch (err) {
-        showError('Request failed. Please try again.');
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Verify and continue';
-        setBusy(false);
-    }
+const forgotLink = $('forgotLink');
+forgotLink.addEventListener('click', function () {
+    showError('Self-service password reset is temporarily unavailable. Please contact the Registrar.');
 });
-
-// ── Resend code ──
-$('resendOtp').addEventListener('click', async function (e) {
-    e.preventDefault();
-    const label = this.innerHTML;
-    this.disabled = true;
-    this.innerHTML = 'Sending…';
-    setBusy(true);
-    try {
-        const data = await post('resend_otp', { user_id: session.user_id, purpose: session.purpose });
-        if (data.success) {
-            // The server never returns the code, not even in dev — see the
-            // resend_otp handlers. 'delivered' is safe to surface because
-            // it carries no secret.
-            $('otpResentMsg').className = data.data?.delivered === false ? 'warn' : 'hint';
-            $('otpResentMsg').textContent = data.data?.delivered === false
-                ? 'We could not reach the mail server. Please contact the registrar.'
-                : 'A new code was sent. Check your inbox.';
-            $('authError').style.display = 'none';
-        } else {
-            showError(data.message || 'Unable to resend.');
-        }
-    } catch (err) {
-        showError('Unable to resend the code.');
-    } finally {
-        this.disabled = false;
-        this.innerHTML = label;
-        setBusy(false);
-    }
-});
-
-// ── Forgot password: reveal email field ──
-$('forgotLink').addEventListener('click', function (e) {
-    e.preventDefault();
-    session.purpose = 'reset';
-    showForm('forgot');
-    $('forgotEmail').focus();
-});
-if (new URLSearchParams(location.search).get('forgot') === '1') $('forgotLink').click();
-
-$('forgotForm').addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const email = $('forgotEmail').value.trim();
-    const btn = $('btnForgot');
-
-    if (!email) { showError('Enter your email address.'); return; }
-
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Sending…';
-    setBusy(true);
-    try {
-        const data = await post('forgot', { email });
-        if (data.success && data.data && data.data.step === 'otp') {
-            session.user_id = data.data.user_id;
-            session.purpose = 'reset';
-            $('otpMasked').textContent = data.data.masked_email || 'your email';
-            if (data.data.otp) {
-                $('otpResentMsg').className = 'warn';
-                $('otpResentMsg').textContent = 'Development mode: your code is ' + data.data.otp;
-            } else {
-                $('otpResentMsg').className = 'hint';
-                $('otpResentMsg').textContent = 'Check your inbox for a 6-digit code.';
-            }
-            if (data.data.otp) $('otp').value = data.data.otp;
-            showForm('otp');
-            $('otp').focus();
-        } else if (data.success && data.data?.step === 'email_sent') {
-            showSuccess(data.message);
-        } else {
-            showError(data.message || 'Unable to send reset code.');
-        }
-    } catch (err) {
-        showError('Request failed. Please try again.');
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Send reset code';
-        setBusy(false);
-    }
-});
-
-// ── Reset password (after reset OTP) ──
-$('resetForm').addEventListener('submit', async function (e) {
-    e.preventDefault();
-    const np = $('newPassword').value;
-    const cp = $('confirmPassword').value;
-    const btn = $('btnReset');
-
-    if (np.length < 8) { showError('Password must be at least 8 characters.'); return; }
-    if (np !== cp) { showError('Passwords do not match.'); return; }
-    // The server is authoritative; this is only an early hint.
-    if (!session.reset_token) { showError('Your reset session expired. Please request a new code.'); return; }
-
-    btn.disabled = true;
-    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Saving…';
-    setBusy(true);
-    try {
-        const data = await post('reset_password', { reset_token: session.reset_token, new_password: np, confirm_password: cp });
-        if (data.success) {
-            showSuccess(data.message || 'Password reset. You can now sign in.');
-            setTimeout(() => { showForm('step1'); $('authSuccess').style.display = 'none'; }, 1800);
-        } else {
-            showError(data.message || 'Unable to reset password.');
-        }
-    } catch (err) {
-        showError('Request failed. Please try again.');
-    } finally {
-        btn.disabled = false;
-        btn.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Save new password';
-        setBusy(false);
-    }
-});
-
-// ── Back links ──
-$('backToLogin').addEventListener('click', function (e) {
-    e.preventDefault();
-    session.purpose = 'login';
-    $('otpResentMsg').textContent = '';
-    showForm('step1');
-});
-$('backToLogin2').addEventListener('click', function (e) {
-    e.preventDefault();
-    session.purpose = 'login';
-    showForm('step1');
-});
-
-// ── The clock ──────────────────────────────────────────────────────────
-// A ticking clock used to sit in the instrument strip below the card. The
-// strip is gone, so this is too.
+if (!forgotLink.hidden && new URLSearchParams(location.search).get('forgot') === '1') {
+    forgotLink.click();
+}
 </script>
 
 </body>

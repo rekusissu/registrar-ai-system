@@ -217,13 +217,6 @@ if ($testUser) {
     }
 }
 
-$authSrc = (string) file_get_contents(__DIR__ . '/../shared/auth_security.php');
-if (strpos($authSrc, 'verify_attempts = verify_attempts + 1') !== false) {
-    ok('OTP verify attempts are incremented (cap can fire)');
-} else {
-    bad('OTP attempts are never incremented', 'the 3-attempt cap cannot work');
-}
-
 foreach (['api/auth.php', 'shared/auth_actions.php'] as $endpoint) {
     $src = (string) file_get_contents(__DIR__ . '/../' . $endpoint);
     $missing = [];

@@ -121,7 +121,6 @@ function guardianLoginWithPasswordOrCode(Database $db, ?array $account, string $
         }
         if (session_name() !== 'BCP_GUARDIAN_SESSION') {
             // The shared sign-in form starts in the Registrar session.
-            unset($_SESSION['otp_user_id'], $_SESSION['otp_purpose']);
             session_write_close();
             session_id('');
             guardianStartSession();
