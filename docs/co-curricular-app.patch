@@ -1,0 +1,424 @@
+diff --git a/app/dashboard/roster.php b/app/dashboard/roster.php
+index 2949cc6..462e237 100644
+--- a/app/dashboard/roster.php
++++ b/app/dashboard/roster.php
+@@ -1299,6 +1299,9 @@ function escapeHtml(str) {
+                 <div style="min-width:0;">
+                   <div style="font-size:1rem; font-weight:800; color:#0f172a; line-height:1.2; word-break:break-word;" id="reviewStudentName">Student Applicant</div>
+                   <div style="font-family:monospace; font-weight:700; font-size:0.78rem; color:#2563eb; margin-top:2px;" id="reviewStudentNo">2024-00000</div>
++                  <?php if (bcp_get_env('REGISTRAR_BASE_URL')): ?>
++                  <div id="reviewRegistrarStatus" aria-live="polite"></div>
++                  <?php endif; ?>
+                 </div>
+               </div>
+               <div class="org-right-badge" style="text-align:right;">
+@@ -2298,8 +2301,24 @@ function getDocExt(str) {
+     }
+ 
+     // -- Modal 1: Review Applicant --------------------------------
++    async function loadRegistrarStatus(ap) {
++      const status = document.getElementById('reviewRegistrarStatus');
++      if (!status) return;
++      status.textContent = 'Loading registrar status…';
++      try {
++        const response = await fetch('../shared/roster_actions.php?action=registrar_status&membership_id=' + encodeURIComponent(ap.id));
++        const data = await response.json();
++        if (!response.ok || !data.success) throw new Error();
++        if (CURRENT_REVIEW_AP !== ap) return;
++        status.textContent = data.status ? 'Registrar status: ' + data.status : 'No matching registrar record.';
++      } catch {
++        if (CURRENT_REVIEW_AP === ap) status.textContent = 'Registrar status is temporarily unavailable.';
++      }
++    }
++
+     function reviewApplicant(ap) {
+       CURRENT_REVIEW_AP = ap;
++      loadRegistrarStatus(ap);
+       const appNo = 'APP-' + (ap.submitted_date ? ap.submitted_date.slice(0, 4) : '2026') + '-' + String(ap.id).padStart(4, '0');
+       document.getElementById('reviewModalAppNo').textContent = appNo;
+       document.getElementById('reviewStudentName').textContent = (ap.first_name + ' ' + ap.last_name);
+diff --git a/app/dashboard/tracking_scanner.php b/app/dashboard/tracking_scanner.php
+index ab4d227..5150d26 100644
+--- a/app/dashboard/tracking_scanner.php
++++ b/app/dashboard/tracking_scanner.php
+@@ -515,6 +515,9 @@
+                   </button>
+                 </div>
+ 
++                <?php if (bcp_get_env('REGISTRAR_BASE_URL')): ?>
++                <label><input type="checkbox" id="registrarRfidMode"> Use registrar RFID reader</label>
++                <?php endif; ?>
+                 <div style="display:flex; gap:8px;">
+                   <div style="position:relative; flex:1;">
+                     <i class="fa-solid fa-barcode" style="position:absolute; left:12px; top:50%; transform:translateY(-50%); color:#94a3b8; font-size:0.85rem;"></i>
+@@ -739,10 +742,11 @@ function onScanSuccess(decodedText) {
+     }
+ 
+     // Submit attendance scan to backend
+-    function sendAttendanceLog(qrData, targetEventId = 0) {
++    function sendAttendanceLog(qrData, targetEventId = 0, registrarRfid = false) {
+       const fd = new FormData();
+       fd.append('action', 'log_qr');
+       fd.append('qr_data', qrData);
++      if (registrarRfid) fd.append('badge_source', 'registrar_rfid');
+       if (typeof CSRF_TOKEN !== 'undefined' && CSRF_TOKEN) {
+         fd.append('csrf_token', CSRF_TOKEN);
+       }
+@@ -943,7 +947,7 @@ function submitManualTerminalCode() {
+         alert('Please select a target campus event first.');
+         return;
+       }
+-      sendAttendanceLog(code, evId);
++      sendAttendanceLog(code, evId, document.getElementById('registrarRfidMode')?.checked === true);
+       input.value = '';
+     }
+ 
+diff --git a/app/shared/attendance_actions.php b/app/shared/attendance_actions.php
+index 11c2b57..561e937 100644
+--- a/app/shared/attendance_actions.php
++++ b/app/shared/attendance_actions.php
+@@ -16,9 +16,22 @@
+ $user_role = $_SESSION['role'] ?? 'student';
+ $action    = $_POST['action'] ?? $_GET['action'] ?? '';
+ 
++$registrarBadgeKind = null;
++$scanValue = $_POST['qr_data'] ?? '';
++if ($action === 'log_qr' && is_string($scanValue)) {
++    $scanValue = trim($scanValue);
++    $decodedBadge = json_decode($scanValue, true);
++    if (($_POST['badge_source'] ?? '') === 'registrar_rfid') {
++        $registrarBadgeKind = 'rfid';
++    } elseif ((is_array($decodedBadge) && ($decodedBadge['type'] ?? null) === 'student_id')
++        || basename((string) parse_url($scanValue, PHP_URL_PATH)) === 'verify-student.php') {
++        $registrarBadgeKind = 'qr';
++    }
++}
++
+ // CSRF check on mutating requests
+ if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+-    if ($action === 'log_qr' && !empty($_SESSION['user_id'])) {
++    if ($action === 'log_qr' && $registrarBadgeKind === null && !empty($_SESSION['user_id'])) {
+         // Continuous camera scanner: verify token if provided, but protect stream continuity
+         if (!empty($_POST['csrf_token']) || !empty($_SERVER['HTTP_X_CSRF_TOKEN'])) {
+             verify_csrf(false);
+@@ -205,12 +218,12 @@ function resolveEventFromQr(mysqli $conn, string $code): ?array {
+     // -- LOG via QR scan -------------------------------------------------------
+     // Mode A: Student scans Event QR (dynamic session or poster) -> Self Check-in
+     case 'log_qr': {
+-        $qr_data  = trim($_POST['qr_data']  ?? '');
++        $qr_data = is_string($scanValue) ? trim($scanValue) : '';
+         $event_id = (int)($_POST['event_id'] ?? 0);
+-        if (!$qr_data) aRespond(false, 'QR data is required.');
++        if (!$qr_data || strlen($qr_data) > 2048) aRespond(false, 'Enter a valid badge or event code.');
+ 
+         // ── 1. CHECK IF SCANNED DATA IS AN EVENT QR CODE ──────────────
+-        $scannedEvent = resolveEventFromQr($conn, $qr_data);
++        $scannedEvent = $registrarBadgeKind === null ? resolveEventFromQr($conn, $qr_data) : null;
+         if ($scannedEvent) {
+             $target_event_id = (int)$scannedEvent['id'];
+             $evTitle = $scannedEvent['title'];
+@@ -315,7 +328,55 @@ function resolveEventFromQr(mysqli $conn, string $code): ?array {
+         }
+ 
+         // ── 2. CHECK IF SCANNED DATA IS A STUDENT OR STAFF BADGE ─────
+-        $targetUser = resolveUserFromQr($conn, $qr_data);
++        $method = 'QR';
++        $registrarEvent = null;
++        if ($registrarBadgeKind === null) {
++            $targetUser = resolveUserFromQr($conn, $qr_data);
++        } else {
++            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
++                || !in_array($user_role, ['club_adviser', 'ssc', 'admin', 'super_admin', 'staff'], true)) {
++                aRespond(false, 'Only authorized attendance operators can scan registrar badges.');
++            }
++            if ($event_id <= 0) aRespond(false, 'Select an event before scanning a registrar badge.');
++            if ($registrarBadgeKind === 'rfid' && strlen($qr_data) > 50) {
++                aRespond(false, 'Invalid registrar RFID code.');
++            }
++
++            $openStatuses = "'Approved','Upcoming','Active','Ongoing'";
++            $eventResult = $conn->query("SELECT club_id, title FROM events WHERE id = $event_id AND status IN ($openStatuses)");
++            $registrarEvent = $eventResult ? $eventResult->fetch_assoc() : null;
++            if (!$registrarEvent) aRespond(false, 'This event is closed for registrar badge scans.');
++            if ($user_role === 'club_adviser') {
++                $clubs = get_user_assigned_clubs($conn, $user_id, $user_role);
++                if (!in_array((int) $registrarEvent['club_id'], array_map('intval', array_column($clubs, 'id')), true)) {
++                    aRespond(false, 'This event is outside your assigned clubs.');
++                }
++            }
++
++            require_once __DIR__ . '/registrar_client.php';
++            try {
++                $badge = registrarStudentLookup($registrarBadgeKind, $qr_data);
++                $number = $badge['student_number'] ?? null;
++                if (!is_string($number) || $number === '') aRespond(false, 'Registrar badge could not be verified.');
++
++                $stmt = $conn->prepare("SELECT u.id, u.first_name, u.last_name, s.student_number, s.course, s.section
++                    FROM students s LEFT JOIN users u ON u.id = s.user_id AND u.role = 'student'
++                    WHERE s.student_number = ? LIMIT 2");
++                if (!$stmt || !$stmt->bind_param('s', $number) || !$stmt->execute()) {
++                    throw new RuntimeException('Attendance student lookup failed.');
++                }
++                $students = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
++                $stmt->close();
++                if (count($students) !== 1 || empty($students[0]['id'])) {
++                    aRespond(false, 'No unique co-curricular student account is linked to this badge.');
++                }
++                $targetUser = $students[0];
++                $method = $registrarBadgeKind === 'rfid' ? 'RFID' : 'QR';
++            } catch (Throwable $error) {
++                error_log('[registrar-attendance] ' . $error->getMessage());
++                aRespond(false, 'Registrar badge verification is temporarily unavailable.');
++            }
++        }
+         if ($targetUser) {
+             $target_user_id = (int)$targetUser['id'];
+             $fullName       = trim($targetUser['first_name'] . ' ' . $targetUser['last_name']);
+@@ -355,34 +416,55 @@ function resolveEventFromQr(mysqli $conn, string $code): ?array {
+                 ]);
+             }
+ 
+-            // Auto-register student if not yet registered
+-            $conn->query("INSERT IGNORE INTO event_registrations (event_id, user_id, registered_at, status) 
+-                          VALUES ($event_id, $target_user_id, NOW(), 'Attended')");
+-
+-            $method = 'QR';
+-            $conn->begin_transaction();
+             try {
+-                $stmt = $conn->prepare("INSERT INTO attendance_logs (event_id, user_id, method, logged_by, status, check_in) 
++                if (!$conn->begin_transaction()) {
++                    throw new RuntimeException('Could not start attendance transaction.');
++                }
++                if ($registrarEvent !== null) {
++                    $locked = $conn->query("SELECT club_id FROM events WHERE id = $event_id AND status IN ($openStatuses) FOR UPDATE");
++                    $event = $locked ? $locked->fetch_assoc() : null;
++                    if (!$event || $event['club_id'] !== $registrarEvent['club_id']) {
++                        throw new RuntimeException('Event availability changed during the scan.');
++                    }
++                }
++
++                $stmt = $conn->prepare("INSERT INTO attendance_logs (event_id, user_id, method, logged_by, status, check_in)
+                                         VALUES (?, ?, ?, ?, 'Present', NOW())");
+-                $stmt->bind_param('iisi', $event_id, $target_user_id, $method, $user_id);
+-                $stmt->execute();
++                if (!$stmt || !$stmt->bind_param('iisi', $event_id, $target_user_id, $method, $user_id)
++                    || !$stmt->execute()) {
++                    throw new RuntimeException('Could not insert attendance.', $stmt ? $stmt->errno : $conn->errno);
++                }
+                 $stmt->close();
+ 
+-                $tokenHash = hash('sha256', $qr_data);
+-                $conn->query("INSERT INTO attendance_scan_attempts (event_id, user_id, scanner_id, token_hash, result, reason, scanned_at) 
+-                              VALUES ($event_id, $target_user_id, $user_id, '$tokenHash', 'VALID', 'Successful terminal badge scan', NOW())");
++                $registrationStatus = $registrarEvent === null ? 'status' : "'Attended'";
++                if (!$conn->query("INSERT INTO event_registrations (event_id, user_id, registered_at, status)
++                    VALUES ($event_id, $target_user_id, NOW(), 'Attended') ON DUPLICATE KEY UPDATE status = $registrationStatus")) {
++                    throw new RuntimeException('Could not register event attendance.');
++                }
+ 
+-                $conn->commit();
+-            } catch (Throwable $ex) {
++                $tokenHash = hash('sha256', $qr_data);
++                if (!$conn->query("INSERT INTO attendance_scan_attempts (event_id, user_id, scanner_id, token_hash, result, reason, scanned_at)
++                    VALUES ($event_id, $target_user_id, $user_id, '$tokenHash', 'VALID', 'Successful terminal badge scan', NOW())")
++                    || !$conn->commit()) {
++                    throw new RuntimeException('Could not save attendance.');
++                }
++            } catch (Throwable $error) {
+                 $conn->rollback();
+-                aRespond(false, 'Failed to log attendance: ' . $ex->getMessage());
++                if ($error->getCode() === 1062) {
++                    $recorded = $conn->query("SELECT id FROM attendance_logs WHERE event_id = $event_id AND user_id = $target_user_id LIMIT 1");
++                    if ($recorded && $recorded->num_rows > 0) {
++                        aRespond(true, 'Attendance already recorded.', ['already_logged' => true, 'result' => 'ALREADY_SCANNED']);
++                    }
++                }
++                error_log('[terminal-attendance] ' . $error->getMessage());
++                aRespond(false, 'Failed to log attendance.');
+             }
+ 
+             // Push notification & audit
+             $ev = $conn->query("SELECT title FROM events WHERE id = $event_id")->fetch_assoc();
+             $evTitle = $ev['title'] ?? 'Campus Event';
+-            push_notification($conn, $target_user_id, 'Attendance Logged', "Your attendance for \"{$evTitle}\" was recorded via QR scan.", 'info');
+-            log_audit($conn, $user_id, 'attendance_qr', 'attendance_logs', $target_user_id, "Checked in {$fullName} (#$target_user_id) for event #$event_id via QR");
++            push_notification($conn, $target_user_id, 'Attendance Logged', "Your attendance for \"{$evTitle}\" was recorded via {$method} scan.", 'info');
++            log_audit($conn, $user_id, 'attendance_' . strtolower($method), 'attendance_logs', $target_user_id, "Checked in {$fullName} (#$target_user_id) for event #$event_id via {$method}");
+ 
+             aRespond(true, "✓ Attendance Recorded\n\n{$fullName} ({$stuNum}) checked in successfully!", [
+                 'student_name'   => $fullName,
+diff --git a/app/shared/cocurricular_transport.php b/app/shared/cocurricular_transport.php
+new file mode 100644
+index 0000000..0b252ed
+--- /dev/null
++++ b/app/shared/cocurricular_transport.php
+@@ -0,0 +1,59 @@
++<?php
++
++function cocurricularReply(int $status, ?array $data = null): never
++{
++    http_response_code($status);
++    header('Content-Type: application/json');
++    header('Cache-Control: no-store');
++    echo json_encode(['data' => $data], JSON_INVALID_UTF8_SUBSTITUTE);
++    exit;
++}
++
++function cocurricularRequest(?string $key): array
++{
++    if (!$key || !preg_match('/^[a-f0-9]{64}$/D', $key)) {
++        cocurricularReply(503);
++    }
++    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
++        header('Allow: POST');
++        cocurricularReply(405);
++    }
++    if (!hash_equals($key, $_SERVER['HTTP_X_INTEGRATION_KEY'] ?? '')) {
++        cocurricularReply(403);
++    }
++    $body = json_decode(file_get_contents('php://input', false, null, 0, 4097), true);
++    if (!is_array($body)) {
++        cocurricularReply(400);
++    }
++    return $body;
++}
++
++function cocurricularLookup(?string $base, string $path, ?string $key, array $body): ?array
++{
++    $parts = parse_url((string) $base);
++    $host = $parts['host'] ?? '';
++    $scheme = $parts['scheme'] ?? '';
++    $local = in_array($host, ['localhost', '127.0.0.1', '[::1]'], true);
++    if (!$host || ($scheme !== 'https' && !($local && $scheme === 'http'))
++        || array_intersect(['user', 'pass', 'query', 'fragment'], array_keys($parts))
++        || !$key || !preg_match('/^[a-f0-9]{64}$/D', $key)) {
++        throw new RuntimeException('Co-curricular connection is unavailable.');
++    }
++
++    $context = stream_context_create(['http' => [
++        'method' => 'POST',
++        'header' => "Content-Type: application/json\r\nAccept: application/json\r\nConnection: close\r\nX-Integration-Key: " . $key,
++        'content' => json_encode($body, JSON_THROW_ON_ERROR),
++        'follow_location' => 0,
++        'ignore_errors' => true,
++        'timeout' => 3,
++    ]]);
++    $response = @file_get_contents(rtrim($base, '/') . $path, false, $context, 0, 65537);
++    $result = $response === false || strlen($response) > 65536 ? null : json_decode($response, true);
++    if (!preg_match('~^HTTP/\S+ 200(?: |$)~', $http_response_header[0] ?? '')
++        || !is_array($result) || !array_key_exists('data', $result)
++        || ($result['data'] !== null && !is_array($result['data']))) {
++        throw new RuntimeException('Co-curricular lookup failed.');
++    }
++    return $result['data'];
++}
+diff --git a/app/shared/registrar_client.php b/app/shared/registrar_client.php
+new file mode 100644
+index 0000000..3a9b4bd
+--- /dev/null
++++ b/app/shared/registrar_client.php
+@@ -0,0 +1,13 @@
++<?php
++
++require_once __DIR__ . '/cocurricular_transport.php';
++
++function registrarStudentLookup(string $kind, string $value): ?array
++{
++    return cocurricularLookup(
++        bcp_get_env('REGISTRAR_BASE_URL'),
++        '/api/cocurricular-student.php',
++        bcp_get_env('COCURRICULAR_STUDENT_KEY'),
++        ['kind' => $kind, 'value' => $value]
++    );
++}
+diff --git a/app/shared/registrar_memberships.php b/app/shared/registrar_memberships.php
+new file mode 100644
+index 0000000..b394753
+--- /dev/null
++++ b/app/shared/registrar_memberships.php
+@@ -0,0 +1,36 @@
++<?php
++
++require_once __DIR__ . '/db.php';
++require_once __DIR__ . '/cocurricular_transport.php';
++
++$request = cocurricularRequest(bcp_get_env('COCURRICULAR_MEMBERSHIP_KEY'));
++$number = $request['student_number'] ?? null;
++if (!is_string($number) || trim($number) === '' || strlen($number) > 20) {
++    cocurricularReply(400);
++}
++
++try {
++    $stmt = $conn->prepare("SELECT user_id FROM students WHERE student_number = ? LIMIT 2");
++    if (!$stmt || !$stmt->bind_param('s', $number) || !$stmt->execute()) {
++        throw new RuntimeException('Student lookup failed.');
++    }
++    $students = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
++    $stmt->close();
++    if (count($students) !== 1 || empty($students[0]['user_id'])) {
++        cocurricularReply(200);
++    }
++
++    $userId = (int) $students[0]['user_id'];
++    $stmt = $conn->prepare("SELECT c.name AS club_name, cm.status, cm.role AS member_role
++        FROM club_memberships cm JOIN clubs c ON c.id = cm.club_id
++        WHERE cm.user_id = ? ORDER BY c.name, c.id");
++    if (!$stmt || !$stmt->bind_param('i', $userId) || !$stmt->execute()) {
++        throw new RuntimeException('Membership lookup failed.');
++    }
++    $memberships = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
++    $stmt->close();
++    cocurricularReply(200, ['memberships' => $memberships]);
++} catch (Throwable $error) {
++    error_log('[registrar-memberships] ' . $error->getMessage());
++    cocurricularReply(500);
++}
+diff --git a/app/shared/roster_actions.php b/app/shared/roster_actions.php
+index de5b84e..6afc9d9 100644
+--- a/app/shared/roster_actions.php
++++ b/app/shared/roster_actions.php
+@@ -27,6 +27,44 @@ function rRespond(bool $ok, string $msg, array $extra = []): void {
+ 
+ switch ($action) {
+ 
++    case 'registrar_status': {
++        if ($_SERVER['REQUEST_METHOD'] !== 'GET' || !in_array($user_role, ['club_adviser', 'ssc', 'admin'], true)) {
++            rRespond(false, 'Not authorized.');
++        }
++        $membershipId = filter_input(INPUT_GET, 'membership_id', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
++        if (!$membershipId) rRespond(false, 'Invalid membership.');
++
++        try {
++            $stmt = $conn->prepare("SELECT cm.club_id, s.student_number
++                FROM club_memberships cm
++                LEFT JOIN students s ON s.user_id = cm.user_id
++                WHERE cm.id = ? LIMIT 2");
++            if (!$stmt || !$stmt->bind_param('i', $membershipId) || !$stmt->execute()) {
++                throw new RuntimeException('Membership lookup failed.');
++            }
++            $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
++            $stmt->close();
++            if (!$rows) rRespond(false, 'Membership unavailable.');
++            if ($user_role === 'club_adviser') {
++                $clubs = get_user_assigned_clubs($conn, $user_id, $user_role);
++                if (!in_array((int) $rows[0]['club_id'], array_map('intval', array_column($clubs, 'id')), true)) {
++                    rRespond(false, 'Not authorized.');
++                }
++            }
++            if (count($rows) !== 1 || empty($rows[0]['student_number'])) {
++                rRespond(true, 'No linked student number.', ['status' => null]);
++            }
++
++            require_once __DIR__ . '/registrar_client.php';
++            session_write_close();
++            $record = registrarStudentLookup('student_number', $rows[0]['student_number']);
++            rRespond(true, 'OK', ['status' => $record['status'] ?? null]);
++        } catch (Throwable $error) {
++            error_log('[registrar-status] ' . $error->getMessage());
++            rRespond(false, 'Registrar status is temporarily unavailable.');
++        }
++    }
++
+     // ── LIST active members ──────────────────────────────────
+     case 'list': {
+         $club_filter = '';

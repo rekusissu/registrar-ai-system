@@ -504,6 +504,13 @@ $header_actions     = '<button type="button" class="sv-primary" id="btnAIMissed"
       </div>
     </div>
 
+    <?php if (env('COCURRICULAR_BASE_URL')): ?>
+    <div class="st-modal-timeline">
+      <div class="st-modal-timeline-h"><i class="fas fa-users"></i> Club Memberships</div>
+      <div id="modalClubMemberships" aria-live="polite"></div>
+    </div>
+    <?php endif; ?>
+
     <!--
       The one place on this page a status can change, and it is a form a
       person fills in rather than a button a panel offers.
@@ -939,6 +946,7 @@ document.body.style.overflow='hidden';
 modal.querySelector('.rc-status-body').scrollTop=0;
 modal.querySelector('.rc-close').focus();
 fetchStudentHistory(id);
+fetchClubMemberships(id);
 prepareStatusReview(id);
 assembleCase();
 };
@@ -1001,6 +1009,31 @@ const rows=[['fa-wallet','Outstanding balance','PHP '+Number(ev.balance||0).toLo
 if((ev.grades||[]).length)rows.push(['fa-graduation-cap','Latest GWA',Number(ev.grades[0].gwa).toFixed(2)]);
 if(ev.last_scan)rows.push(['fa-id-card','Last card scan',String(ev.last_scan).slice(0,16).replace('T',' ')]);
 el.innerHTML='<div class="sv-evidence-grid">'+rows.map(r=>'<div class="sv-evidence-item"><i class="fas '+r[0]+'"></i><div><small>'+escapeHTML(r[1])+'</small><strong>'+escapeHTML(r[2])+'</strong></div></div>').join('')+'</div>'+(partial?'<p class="sv-partial">Some sources could not be read. Verify missing information before deciding.</p>':'');
+}
+
+async function fetchClubMemberships(id) {
+    const panel = document.getElementById('modalClubMemberships');
+    if (!panel) return;
+    panel.textContent = 'Loading memberships…';
+    try {
+        const response = await fetch('../api/cocurricular-memberships.php?student_id=' + encodeURIComponent(id));
+        if (!response.ok) throw new Error();
+        const {data} = await response.json();
+        if (id !== window._currentModalStudentId) return;
+        if (!data?.memberships?.length) {
+            panel.textContent = data ? 'No club memberships recorded.' : 'No matching co-curricular student record.';
+            return;
+        }
+        const list = document.createElement('ul');
+        for (const membership of data.memberships) {
+            const item = document.createElement('li');
+            item.textContent = [membership.club_name, membership.status, membership.member_role].filter(Boolean).join(' · ');
+            list.append(item);
+        }
+        panel.replaceChildren(list);
+    } catch {
+        if (id === window._currentModalStudentId) panel.textContent = 'Club memberships are temporarily unavailable.';
+    }
 }
 
 async function fetchStudentHistory(id){
